@@ -1089,6 +1089,40 @@ is started or approved.
      * **Next step if TLS-CW fails (the user's idea, not decided):** a step that makes new contin
        values during a deme, as HC does at each center move, or a larger start population. The
        deme statistics of this check come first.
+   * **D1b, result (2026-11-28, local runs, agent analysis).** 30 of 30 runs ok (BASE-TLS, TLS-CW
+     and HC-TLS, 10 each, Yacht splits 91–100, 20,000 evaluations), at `cc7fd78` in the clone
+     `pyMoses-d1`. Output: `pyMoses-d1/.d1work/d1b-report/` and `d1b-grid-BASE-TLS/`,
+     `d1b-grid-TLS-CW/` (not in git). The log check (2026-11-26, split 91, BASE-TLS with and without
+     the gene log) gives the same final program, score and evaluations.
+     * **Primary: no** (the rule above). TLS-CW against BASE-TLS, test NMSE: ratio 0.890, 6 wins and
+       4 losses, p 0.92. Not "promising" either: the training NMSE is lower in only 3 of 10 splits
+       (ratio 1.159).
+
+       | arm | test NMSE | training NMSE | size | CPU s | demes per run | peak MB |
+       |---|---|---|---|---|---|---|
+       | BASE-TLS | 1.240 | 1.050 | 43 | 314 | 6 | 789 |
+       | TLS-CW | 1.008 | 1.149 | 39 | 220 | 5 | 299 |
+       | HC-TLS | 1.050 | 0.878 | 101 | 384 | 24 | 298 |
+
+       Medians over the 10 splits; peak MB is the maximum over the splits.
+     * **Mechanism check: the first part holds, the second part fails.** TLS-CW reaches far values:
+       199 of its 438 live genes (45 %) are at path length 2 to 5 (BASE-TLS: 0 of 551, only c and
+       c ± 1). But the LM probe still finds a large gain: gene LM 34.0 % (BASE-TLS 38.0 %), program
+       LM 34.4 % (BASE-TLS 23.8 %). So the wide start gives more different values, but not values
+       nearer to the local optimum.
+     * Reading (agent): a random wide value is not a better value. GOMEA only copies, so after the
+       start it cannot move a constant toward its optimum. The second condition of the mechanism
+       check fails, so this check does not show whether the constants are the Yacht limit.
+     * HC-TLS against BASE-TLS (descriptive): test 0.948 (6/4, p 0.43), training 0.899 (7/3); median
+       size 101 against 43.
+     * Side result: TLS-CW is cheaper than BASE-TLS (median CPU 220 s against 314 s; peak memory 299
+       MB against 789 MB).
+     * **Next step (the user's idea in the plan above, not decided):** a step that makes new contin
+       values during a deme, as HC does at each center move, or a larger start population. Deme
+       statistics: BASE-TLS 6 demes per run (median 2,670 evaluations per deme, population 100, 7
+       generations); HC-TLS 24 demes per run (median 713 evaluations per deme).
+     * Limits: one data set, 10 splits, 20,000 evaluations; the LM probe is local and uses the
+       training MSE only.
 
 5. **RV16 nits of the round 17 build, for later (the user, 2026-11-26: "Put the Nits for later I
    will tell you when the round 16b finishes and we will go from there").** The full report is in
