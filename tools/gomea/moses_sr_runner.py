@@ -30,6 +30,8 @@ A manifest (JSON) has these keys:
 * an arm `{"standalone": {...}}` (the IT linkage study, BACKLOG 13.9; see "Stand-alone GOMEA"
   below) has no MOSES run either. `expand` refuses a wrong block, and a stand-alone arm with any
   other key.
+* optionally `"cpp_progress": true` (Phase 1bn): a C++ MOSES arm gets the log level INFO and the
+  per-deme progress (see "Phase 1bn" below).
 
 **MOSES regression setup** (Phase 1f; see `PHASE1F-PREREGISTRATION.md`). MOSES scores a
 regression candidate by raw squared error (pyMoses: of the least-squares
@@ -240,6 +242,54 @@ a pyMoses `-a hc-capped` arm gets the same fields, by the same rule (see below).
   `hc_end_rel_diff` (its relative difference to the final value of the hook). No check fails on
   these values.
 
+**Phase 1bn (C++ MOSES at an evaluation budget; `PHASE1BN-PREREGISTRATION.md`; new fields
+only, the other values do not change).** With the manifest key `"cpp_progress": true`, a C++
+MOSES arm (a binary that is not pyMoses) gets the log level INFO (`-l INFO` in place of
+`-l WARN`) and these additions. Without the key (or with false) the command line and the summary
+do not change. `expand` refuses a value that is not true or false, and refuses the key when an
+arm with a binary is pyMoses. The log level does not change the search: at INFO and at WARN, the
+same split and seed give the same stdout (checked on split 1 of Yac, `-m 3000`).
+
+* The score (`moses/moses/scoring/bscores.cc`, `contin_bscore`; `table-problems.cc` uses the
+  full table): one -(f(x) - y')^2 for each training row, on the scaled target y' of
+  `train_scaled.csv`. The raw score is their sum, without the complexity penalty and without
+  linear scaling. So `raw_to_train_nmse` (100 * (-raw / n_train) / var(y')) gives the training
+  NMSE of the program's own output, which is `sr_eval.py`'s `nmse_raw` on `train_scaled.csv`.
+  An affine map of the target does not change an NMSE, so this is also the NMSE on the original
+  target of the program mapped back (in %, as `train_nmse`). It is NOT `train_nmse`: that value
+  has the a + b*f fit on train (`nmse_scaled`), so it is lower or equal for the same program.
+* `progress.csv` (`cpp_progress_records`): one row for each "Stats:" row of `moses.log` (one
+  for each expansion, that is, each deme; `moses/moses/moses/local_moses.cc`): `evals` (the
+  evaluations so far), `seconds` (the log time of the row minus the log time of the line
+  "MOSES starts", millisecond resolution), `best_train_nmse` (the conversion of `best_raw`),
+  `expansion`, `elapsed_s` (MOSES's own whole seconds), `metapop_size`, `best_raw`,
+  `best_raw_stats` and `complexity`. `best_raw` is the best raw score of all candidates merged so
+  far (`metapopulation::update_best_candidates`). The "Stats:" row prints it with 6 significant
+  digits (`best_raw_stats`), so `best_raw` comes from the line "The following candidate(s) have
+  the best score [score=...]" of the same expansion, which prints it at full precision. A row
+  without that line keeps the 6-digit value.
+* Each candidate in `candidates.json` gets `raw_train_nmse`, and the summary gets
+  `raw_train_nmse`, `raw_val_nmse` and `raw_test_nmse` of the reported candidate: `nmse_raw` of
+  `sr_eval.py` on the train, val and test rows with the target scaled as `train_scaled.csv`
+  (descriptive; the selection on validation and `train_nmse`, `val_nmse` and `test_nmse` do not
+  change).
+* `actual_evals`: `n_evals` of the stdout (the last "Stats:" row when the stdout has none).
+* `progress_points` (the rows) and `progress_check` (`cpp_progress_check`). The check passes
+  (`pass`) when all of these are true:
+  * `log_evals_match_n_evals`: the last row has the `n_evals` of the stdout;
+  * `stats_6g_match`: each full-precision `best_raw` prints as the 6-digit "Stats:" value;
+  * `best_monotone`: `best_raw` never gets worse;
+  * `end_not_worse_than_candidates`: the last `best_raw` is at least `cand_best_raw`, the best
+    raw score of the printed candidates. Why not "equal": the "Stats:" value is the best raw
+    score of ALL candidates that MOSES merged; the printed candidates are the top `-c 10` of the
+    final metapopulation by PENALIZED score, a subset. So the end of the curve is equal to or
+    better than the best printed candidate. `end_is_cand_best` tells whether it is equal (the
+    raw-best program is printed). Both values are the same float32 score printed at full
+    precision, so the comparison is exact;
+  * `conversion_ok`: `conversion_rel_diff`, the relative difference between the conversion of
+    `cand_best_raw` and the `nmse_raw` of `sr_eval.py` for the same program, is at most
+    `CPP_CONVERSION_TOL` (float32 scores: about 1e-7). This checks the score definition.
+
 The MOSES seed is the split number. Runs are resumable: an existing `summary.json` is
 kept.
 
@@ -355,7 +405,9 @@ def moses_argv(job: dict, run_dir: Path, n_train: int) -> list[str]:
     it."""
     argv = [job["binary"], "-i", str(run_dir / "train_scaled.csv"), "-u", "y"]
     argv += ["-r", str(job["seed"]), "-n", "sin", "-n", "exp", "-n", "log"]
-    argv += ["-v", str(60 * n_train), "-c", "10", "-V1", "-l", "WARN"]
+    # Phase 1bn: the "Stats:" rows of the log need the level INFO (opt-in, "cpp_progress")
+    level = "INFO" if job.get("cpp_progress") else "WARN"
+    argv += ["-v", str(60 * n_train), "-c", "10", "-V1", "-l", level]
     argv += ["-f", str(run_dir / "moses.log")]
     b = job["budget"]
     argv += ["-m", str(b["evals"])] if "evals" in b else ["--max-time", str(b["time_s"])]
@@ -582,6 +634,12 @@ def _run_one(job: dict) -> dict:
                 c["plain_test_nmse"] = on_test["plain"]["test"]
             if guard:
                 clipped[-1] = _terms_guard(c, on_val, on_test, clipped[-1])
+    cpp = bool(job.get("cpp_progress"))  # Phase 1bn: opt-in (manifest key)
+    if cpp:
+        # the program's own output, no a + b*f fit (descriptive; the selection does not change)
+        scaled = cpp_scaled_tables(run_dir / "train_scaled.csv", val, test, mean, sd)
+        for c in scored:
+            c["raw_train_nmse"] = _raw_nmse(c["program"], scaled, "train")
     (run_dir / "candidates.json").write_text(json.dumps(scored, indent=2))
     if status == "ok" and not scored:
         status, error = "error", "no candidate parsed"
@@ -672,6 +730,21 @@ def _run_one(job: dict) -> dict:
             # writing; the run went on (only on such an error, so a normal summary does not
             # change)
             summary["hc_progress_error"] = hook_error
+    if cpp:
+        # Phase 1bn (opt-in, the manifest key "cpp_progress"): the per-deme progress from the
+        # "Stats:" rows of the log, its check, and the values without the a + b*f fit
+        var_scaled = _scaled_target_var(run_dir / "train_scaled.csv")
+        rows = cpp_progress_records(run_dir / "moses.log", n_train, var_scaled)
+        write_progress_csv(run_dir / "progress.csv", rows, CPP_PROGRESS_FIELDS)
+        check = cpp_progress_check(rows, cands, scored, summary["n_evals"], n_train, var_scaled)
+        summary["actual_evals"] = (summary["n_evals"] if summary["n_evals"] is not None
+                                   else check["log_evals_total"])
+        summary["progress_points"] = len(rows)
+        summary["progress_check"] = check
+        summary["raw_train_nmse"] = best.get("raw_train_nmse")
+        for part in ("val", "test"):
+            summary[f"raw_{part}_nmse"] = (_raw_nmse(best["program"], scaled, part) if scored
+                                           else None)
     if seed_rec is not None:
         summary["moses_cpu_s"] = summary["cpu_s"]
         summary["cpu_s"] += seed_rec["gpgomea"]["cpu_s"]
@@ -1430,6 +1503,176 @@ def hc_anytime_records(progress: Path, budget_evals: int, n_train: int,
     return demes, out, check
 
 
+# ---- Phase 1bn: the per-deme progress of a C++ MOSES run (the manifest key "cpp_progress")
+
+CPP_PROGRESS_SOURCE = "moses-stats"
+CPP_PROGRESS_FIELDS = ("evals", "seconds", "best_train_nmse", "expansion", "elapsed_s",
+                       "metapop_size", "best_raw", "best_raw_stats", "complexity")
+CPP_CONVERSION_TOL = 1e-5  # float32 scores: the differences are about 1e-7
+# one log message: "[2026-12-01 13:20:56:383] [INFO] <text>"; the other lines of a message of
+# several lines have no time stamp
+_LOG_LINE = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d):(\d{3})\] \[[A-Z]+\] (.*)$")
+_STATS_ROW = re.compile(r"^Stats: (\d+)\t(.*)$")
+_BEST_SCORE = re.compile(r"have the best score \[score=([^,\]]+)[,\]]")
+
+
+def _log_time(stamp: str, ms: str) -> float:
+    """The seconds of a log time stamp since 1970, without time zone or daylight saving rules
+    (only the differences of two stamps are used)."""
+    import datetime as _dt
+
+    t = _dt.datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S")
+    return (t - _dt.datetime(1970, 1, 1)).total_seconds() + int(ms) / 1000.0
+
+
+def _float_or_none(text) -> float | None:
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_moses_stats(text: str) -> tuple[float | None, list[dict]]:
+    """Phase 1bn: the log time of the line "MOSES starts" (None without it) and the "Stats:"
+    rows of a C++ MOSES log at the level INFO, in order. Each row has `expansion`, `evals`,
+    `elapsed_s`, `metapop_size`, `best_raw_stats` (the text of the 6-digit score),
+    `complexity`, `time` (its log time) and `best_full` (the text of the full-precision score of
+    the line "... have the best score [score=..." of the same expansion, or None)."""
+    t0, rows, best_full = None, [], None
+    for line in text.splitlines():
+        m = _LOG_LINE.match(line)
+        if not m:
+            continue
+        msg = m.group(3)
+        if msg.startswith("MOSES starts"):
+            t0 = _log_time(m.group(1), m.group(2))
+            continue
+        b = _BEST_SCORE.search(msg)
+        if b:
+            best_full = b.group(1).strip()
+            continue
+        s = _STATS_ROW.match(msg)
+        if s is None:
+            continue
+        f = s.group(2).split("\t")
+        if len(f) < 5:
+            continue
+        rows.append({
+            "expansion": int(s.group(1)), "evals": int(f[0]), "elapsed_s": int(f[1]),
+            "metapop_size": int(f[2]), "best_raw_stats": f[3].strip(), "complexity": f[4].strip(),
+            "time": _log_time(m.group(1), m.group(2)), "best_full": best_full,
+        })
+        best_full = None
+    return t0, rows
+
+
+def cpp_progress_records(log: Path, n_train: int, var_scaled: float | None) -> list[dict]:
+    """Phase 1bn: the rows of `progress.csv` from the "Stats:" rows of `log` (see the module
+    docstring). `best_raw` is the full-precision score when it prints as the 6-digit value of
+    the row (`full_precision` true), else the 6-digit value."""
+    if not log.exists():
+        return []
+    t0, rows = parse_moses_stats(log.read_text(errors="replace"))
+    out = []
+    for r in rows:
+        stats = _float_or_none(r["best_raw_stats"])
+        full = _float_or_none(r["best_full"])
+        same = (full is not None and stats is not None
+                and _float_or_none(f"{full:.6g}") == stats)
+        raw = full if same else stats
+        out.append({
+            "evals": r["evals"],
+            "seconds": None if t0 is None else round(r["time"] - t0, 3),
+            "best_train_nmse": raw_to_train_nmse(raw, n_train, var_scaled),
+            "expansion": r["expansion"], "elapsed_s": r["elapsed_s"],
+            "metapop_size": r["metapop_size"], "best_raw": raw,
+            "best_raw_stats": r["best_raw_stats"], "complexity": r["complexity"],
+            "full_precision": same,
+        })
+    return out
+
+
+def write_progress_csv(path: Path, rows: list[dict], fields: tuple[str, ...]) -> None:
+    """Phase 1bn: `rows` as a CSV file with the columns `fields` (an empty value for None)."""
+    with path.open("w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(fields)
+        for r in rows:
+            w.writerow(["" if r.get(k) is None else r[k] for k in fields])
+
+
+def cpp_scaled_tables(train_scaled: Path, val, test, mean: float, sd: float) -> dict:
+    """Phase 1bn: the train, val and test tables with the target as MOSES saw it: the rows of
+    `train_scaled.csv`, and val and test mapped by the same y' = 10 (y - mean) / sd
+    (`_write_scaled`)."""
+    import dataclasses
+
+    def scale(t):
+        return dataclasses.replace(t, y=[10.0 * (v - mean) / sd for v in t.y])
+
+    return {"train": sr_eval.read_table(str(train_scaled)), "val": scale(val),
+            "test": scale(test)}
+
+
+def _raw_nmse(program: str, scaled: dict, part: str) -> float:
+    """Phase 1bn: `nmse_raw` of `sr_eval.py` (the program's own output, no a + b*f fit) on the
+    rows `part` ("train", "val" or "test") of `scaled`; inf when the program cannot be scored."""
+    try:
+        if part == "train":
+            return sr_eval.evaluate(program, scaled["train"])["train"]["nmse_raw"]
+        return sr_eval.evaluate(program, scaled["train"], scaled[part])["test"]["nmse_raw"]
+    except Exception:  # one unscorable program must not stop the run's summary
+        return math.inf
+
+
+def cpp_progress_check(rows: list[dict], cands: list, scored: list[dict], n_evals: int | None,
+                       n_train: int, var_scaled: float | None) -> dict:
+    """Phase 1bn: the `progress_check` record of a C++ MOSES run (see the module docstring).
+    `cands` are the printed (score, program) pairs and `scored` their records, in the same
+    order."""
+    printed = [(s, i) for i, (s, _p) in enumerate(cands) if _real(s) is not None]
+    cand_raw, i_cand = max(printed, key=lambda t: t[0]) if printed else (None, None)
+    cand_raw = None if cand_raw is None else float(cand_raw)
+    end_raw = rows[-1]["best_raw"] if rows else None
+    end_nmse = raw_to_train_nmse(end_raw, n_train, var_scaled)
+    cand_nmse = raw_to_train_nmse(cand_raw, n_train, var_scaled)
+    sr = scored[i_cand].get("raw_train_nmse") if i_cand is not None else None
+    conv = _rel_diff(cand_nmse, sr)
+    raws = [r["best_raw"] for r in rows]
+    evals = [r["evals"] for r in rows]
+    check = {
+        "source": CPP_PROGRESS_SOURCE,
+        "rule": "100 * (-raw / n_train) / var(y_scaled)",
+        "n_train": n_train,
+        "var_scaled_target": var_scaled,
+        "rows": len(rows),
+        "full_precision_rows": sum(bool(r["full_precision"]) for r in rows),
+        "stats_6g_match": bool(rows) and all(r["full_precision"] for r in rows),
+        "evals_monotone": all(a <= b for a, b in zip(evals, evals[1:], strict=False)),
+        "best_monotone": all(a is not None and b is not None and a <= b
+                             for a, b in zip(raws, raws[1:], strict=False)),
+        "log_evals_total": evals[-1] if evals else None,
+        "log_evals_match_n_evals": (None if n_evals is None or not evals
+                                    else evals[-1] == n_evals),
+        "end_best_raw": end_raw,
+        "end_train_nmse": end_nmse,
+        "cand_best_raw": cand_raw,
+        "cand_best_index": i_cand,
+        "cand_best_train_nmse": cand_nmse,
+        "cand_best_raw_train_nmse_sr_eval": sr,
+        "conversion_rel_diff": conv,
+        "conversion_ok": conv is not None and conv <= CPP_CONVERSION_TOL,
+        "end_not_worse_than_candidates": (end_raw is not None and cand_raw is not None
+                                          and end_raw >= cand_raw),
+        "end_is_cand_best": end_raw is not None and end_raw == cand_raw,
+        "end_vs_cand_rel_diff": _rel_diff(end_nmse, cand_nmse),
+    }
+    check["pass"] = all(check[k] is True for k in (
+        "log_evals_match_n_evals", "stats_6g_match", "evals_monotone", "best_monotone",
+        "end_not_worse_than_candidates", "conversion_ok"))
+    return check
+
+
 def _is_pymoses(binary: str) -> bool:
     return Path(binary).parent.name == "bin" and Path(binary).name == "moses"
 
@@ -1576,6 +1819,18 @@ def expand(manifest: dict, out_root: Path, repo: Path) -> list[dict]:
                 raise ValueError(
                     f"arm {arm}: the manifest key hc_anytime needs a pyMoses -a hc arm (or -a "
                     f"hc-capped), got -a {algo} with the binary {a.get('binary')!r}")
+    cpp_progress = manifest.get("cpp_progress", False)  # Phase 1bn (opt-in)
+    if not isinstance(cpp_progress, bool):
+        raise ValueError(f"cpp_progress must be true or false, got {cpp_progress!r}")
+    if cpp_progress:
+        # the "Stats:" rows and their score are those of the C++ MOSES log
+        for arm, a in manifest["arms"].items():
+            if "linear" in a or "standalone" in a:
+                continue
+            if _is_pymoses(a.get("binary", "")):
+                raise ValueError(
+                    f"arm {arm}: the manifest key cpp_progress needs a C++ MOSES binary, got "
+                    f"the pyMoses binary {a.get('binary')!r}")
     jobs = []
     for ds in manifest["datasets"]:
         for arm, a in manifest["arms"].items():
@@ -1628,6 +1883,7 @@ def expand(manifest: dict, out_root: Path, repo: Path) -> list[dict]:
                         **({"plain_nmse": True} if plain else {}),
                         **({"anytime": True} if anytime else {}),
                         **({"hc_anytime": True} if hc_anytime else {}),
+                        **({"cpp_progress": True} if cpp_progress else {}),
                     }
                 )
     return jobs

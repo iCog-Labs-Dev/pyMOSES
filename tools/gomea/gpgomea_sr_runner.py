@@ -22,13 +22,51 @@ GP-GOMEA prints linearly-scaled MSEs (the scaling is fitted on the training rows
 summary converts them to the paper's NMSE, 100 * MSE / var(y), with the population
 variance of that split's targets: `train_nmse`, `val_nmse` (GP-GOMEA's internal validation
 rows; the variance used is that of the rows it was trained on plus held out, i.e. the
-train file) and `test_nmse`.
+train file) and `test_nmse`. Without `--linearscaling`, GP-GOMEA prints the plain MSE of the
+program's own output, (y - p)^2, on each split (`SymbolicRegressionFitness::ComputeMSE`,
+`GetValidationFit` and `GetTestFit` with a = 0, b = 1), so the same conversion gives the plain
+NMSE.
+
+**Phase 1bn (`PHASE1BN-PREREGISTRATION.md`; opt-in, new fields only).** An arm without these
+keys, and a manifest without `mem_limit_mb`, give the command line, the files and the summary of
+before. `expand` refuses a value of an arm key that is not true or false.
+
+* Manifest key `mem_limit_mb` (optional): RLIMIT_AS of each GP-GOMEA process, as in
+  `moses_sr_runner.py`.
+* Arm key `"standardize_target": true`: GP-GOMEA gets the target standardized exactly as the
+  MOSES arm standardizes it (`moses_sr_runner._scale_train`): y' = 10 (y - mean) / sd, with the
+  mean and the population sd of `train.csv` of the split (the MOSES training rows). The runner
+  writes `train_scaled.csv` (the same file as the MOSES arm), and `<train>_std.dat` and
+  `test_std.dat` in the run directory (the `.dat` file of the split with only the last token,
+  the target, replaced, by the same expression as `moses_sr_runner._write_scaled`), and gives
+  these two files to GP-GOMEA. The summary then gets `target_standardization` (the rule, the mean,
+  the sd, the rows and the files). The NMSE values stay correct: the runner divides by the
+  variance of the files that GP-GOMEA read, and an affine map of the target does not change an
+  NMSE when the predictions are in the same units (`tests/gomea/test_phase1bn_runner.py`). The
+  validation rows of `--validation` do not change: GP-GOMEA draws them from the row count and
+  its seed only (`EvolutionState.cpp`).
+* Arm key `"progress": true`: the runner writes `progress.csv` from `stats_generations.txt`
+  (the rows after its last header; GP-GOMEA appends to the file): one row for each generation,
+  with `evals` (the evaluations so far), `seconds` (GP-GOMEA's own time since the start of the
+  search), `best_train_nmse` (100 * `best_fit` / var(y) of the `--train` file, the rule of
+  `train_nmse`), `gen`, `best_mse` (`best_fit`), `best_size` and `pop_size`. `best_fit` is the
+  best training MSE of the elitists of the IMS runs so far. The summary gets `actual_evals` (the
+  evaluations of the last row: the stdout count has one more, the evaluation of the "Train fit"
+  line), `progress_points` and `progress_check` (`gpgomea_progress_check`). The check passes
+  (`pass`) when the rows are well formed (`evals_monotone`, `best_monotone`), the stdout count is
+  that of the last row plus 1 (`stdout_minus_log_evals`), and the last `best_fit` is at most the
+  summary's `train_mse` plus the print tolerance (`end_not_worse_than_summary`; both values print
+  with 6 decimals). Why not "equal": with `--validation`, GP-GOMEA reports the elitist of the IMS
+  run with the best VALIDATION MSE (`IMSHandler::GetFinalElitist`), and its training MSE can be
+  higher than the best training MSE of all runs. `end_equals_summary` tells whether they are
+  equal (within the tolerance). Without `--validation` they must be equal.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import multiprocessing as mp
 import os
 import re
@@ -64,6 +102,139 @@ def parse_stdout(text: str) -> dict:
     return out
 
 
+def _limit(mem_mb):
+    """Phase 1bn: RLIMIT_AS of the child process (as `moses_sr_runner._limit`)."""
+    def fn():
+        lim = int(mem_mb) * 2**20
+        resource.setrlimit(resource.RLIMIT_AS, (lim, lim))
+
+    return fn
+
+
+def _tools():
+    """Phase 1bn: `moses_sr_runner` (imported only by the new options)."""
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import moses_sr_runner
+
+    return moses_sr_runner
+
+
+def scale_dat(src: Path, dst: Path, mean: float, sd: float) -> int:
+    """Phase 1bn: `src` (GP-GOMEA format: space separated, the target last) with its target
+    mapped as `moses_sr_runner._write_scaled` maps it, y' = 10 (y - mean) / sd. The other tokens
+    do not change. Returns the number of rows."""
+    out = []
+    for line in src.read_text().splitlines():
+        if not line.strip():
+            continue
+        tok = line.split()
+        tok[-1] = repr(10.0 * (float(tok[-1]) - mean) / sd)
+        out.append(" ".join(tok) + "\n")
+    dst.write_text("".join(out))
+    return len(out)
+
+
+def standardize(job: dict) -> dict:
+    """Phase 1bn: write the standardized files of a run (see the module docstring) and return
+    the `target_standardization` record."""
+    msr = _tools()
+    run_dir, sdir = Path(job["run_dir"]), Path(job["split_dir"])
+    n, mean, sd = msr._scale_train(sdir / "train.csv", run_dir / "train_scaled.csv")
+    n_tr = scale_dat(Path(job["src_train_file"]), Path(job["train_file"]), mean, sd)
+    n_te = scale_dat(Path(job["src_test_file"]), Path(job["test_file"]), mean, sd)
+    return {
+        "rule": "10 * (y - mean) / sd", "mean": mean, "sd": sd,
+        "stats_rows": n, "stats_file": str(sdir / "train.csv"),
+        "train_file": job["train_file"], "train_rows": n_tr,
+        "test_file": job["test_file"], "test_rows": n_te,
+    }
+
+
+PROGRESS_FIELDS = ("evals", "seconds", "best_train_nmse", "gen", "best_mse", "best_size",
+                   "pop_size")
+GPG_PROGRESS_SOURCE = "gpgomea-generations"
+
+
+def _num(text: str):
+    try:
+        v = float(text)
+    except ValueError:
+        return None
+    return v
+
+
+def read_stats_generations(path: Path) -> list[dict]:
+    """Phase 1bn: the rows of `stats_generations.txt` after its last header line (`gen\ttime\t
+    evals\tbest_fit\tbest_size\tpop_size`; GP-GOMEA appends to the file). A row that does not
+    have 6 numbers is left out (a run that stopped can leave a cut row)."""
+    if not path.exists():
+        return []
+    lines = path.read_text(errors="replace").splitlines()
+    start = 0
+    for i, line in enumerate(lines):
+        if line.startswith("gen\t"):
+            start = i + 1
+    rows = []
+    for line in lines[start:]:
+        f = line.split("\t")
+        v = [_num(x) for x in f]
+        if len(f) != 6 or any(x is None for x in (v[0], v[1], v[2], v[4], v[5])):
+            continue
+        rows.append({"gen": int(v[0]), "seconds": v[1], "evals": int(v[2]),
+                     "best_mse": v[3], "best_size": int(v[4]), "pop_size": int(v[5])})
+    return rows
+
+
+def progress_records(stats: Path, var_train: float) -> list[dict]:
+    """Phase 1bn: the rows of `progress.csv` (see the module docstring)."""
+    out = []
+    for r in read_stats_generations(stats):
+        mse = r["best_mse"]
+        nmse = None if mse is None or not math.isfinite(mse) else 100.0 * mse / var_train
+        out.append({**r, "best_train_nmse": nmse})
+    return out
+
+
+PRINT_TOL = 2e-6  # two values printed with 6 decimals (`std::to_string`)
+
+
+def gpgomea_progress_check(rows: list[dict], parsed: dict, var_train: float) -> dict:
+    """Phase 1bn: the `progress_check` record of a GP-GOMEA run (see the module docstring)."""
+    evals = [r["evals"] for r in rows]
+    best = [r["best_mse"] for r in rows]
+    end = best[-1] if best else None
+    train = parsed.get("train_mse")
+    stdout = parsed.get("evaluations")
+    tol = None if train is None else PRINT_TOL + 1e-9 * abs(train)
+    diff = None if end is None or train is None else end - train
+    check = {
+        "source": GPG_PROGRESS_SOURCE,
+        "rule": "100 * best_fit / var(y of the --train file)",
+        "var_train_file": var_train,
+        "rows": len(rows),
+        "evals_monotone": all(a <= b for a, b in zip(evals, evals[1:], strict=False)),
+        "best_monotone": all(a is not None and b is not None and b <= a
+                             for a, b in zip(best, best[1:], strict=False)),
+        "log_evals_total": evals[-1] if evals else None,
+        "stdout_evals": None if stdout is None else int(stdout),
+        "stdout_minus_log_evals": (None if stdout is None or not evals
+                                   else int(stdout) - evals[-1]),
+        "end_best_mse": end,
+        "end_train_nmse": None if end is None else 100.0 * end / var_train,
+        "summary_train_mse": train,
+        "end_minus_summary_mse": diff,
+        "tolerance_mse": tol,
+        "end_not_worse_than_summary": diff is not None and diff <= tol,
+        "end_equals_summary": diff is not None and abs(diff) <= tol,
+    }
+    check["pass"] = bool(
+        rows and check["evals_monotone"] and check["best_monotone"]
+        and check["stdout_minus_log_evals"] == 1 and check["end_not_worse_than_summary"])
+    return check
+
+
 def _run_one(job: dict) -> dict:
     run_dir = Path(job["run_dir"])
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -71,6 +242,8 @@ def _run_one(job: dict) -> dict:
     if summary_path.exists():
         return json.loads(summary_path.read_text())
     (run_dir / "config.json").write_text(json.dumps(job, indent=2))
+    std = standardize(job) if job.get("standardize_target") else None  # Phase 1bn (opt-in)
+    mem = job.get("mem_limit_mb")  # Phase 1bn: only when the manifest has the key
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
     t0 = time.monotonic()
     status, exit_code = "ok", None
@@ -82,6 +255,7 @@ def _run_one(job: dict) -> dict:
             timeout=job["wall_cap_s"],
             env={**os.environ, "OMP_NUM_THREADS": "1"},
             cwd=run_dir,
+            **({"preexec_fn": _limit(mem)} if mem else {}),
         )
         out, exit_code = proc.stdout, proc.returncode
         (run_dir / "stderr.txt").write_text(proc.stderr)
@@ -117,14 +291,34 @@ def _run_one(job: dict) -> dict:
         "val_nmse": nmse(parsed["val_mse"], var_train),
         "test_nmse": nmse(parsed["test_mse"], var_test),
     }
+    if std is not None:
+        summary["target_standardization"] = std  # Phase 1bn
+    if job.get("progress"):
+        # Phase 1bn: the per-generation progress from stats_generations.txt and its check
+        rows = progress_records(run_dir / "stats_generations.txt", var_train)
+        _tools().write_progress_csv(run_dir / "progress.csv", rows, PROGRESS_FIELDS)
+        check = gpgomea_progress_check(rows, parsed, var_train)
+        summary["actual_evals"] = check["log_evals_total"]
+        summary["progress_points"] = len(rows)
+        summary["progress_check"] = check
     tmp = summary_path.with_suffix(".tmp")
     tmp.write_text(json.dumps(summary, indent=2, sort_keys=True))
     os.replace(tmp, summary_path)
     return summary
 
 
+ARM_FLAGS = ("standardize_target", "progress")  # Phase 1bn (opt-in arm keys)
+
+
 def expand(manifest: dict, out_root: Path, repo: Path) -> list[dict]:
     ddir = (repo / manifest["datasets_dir"]).resolve()
+    for arm, a in manifest["arms"].items():
+        for k in ARM_FLAGS:
+            if k in a and not isinstance(a[k], bool):
+                raise ValueError(f"arm {arm}: {k} must be true or false, got {a[k]!r}")
+    mem = manifest.get("mem_limit_mb")
+    if mem is not None and (isinstance(mem, bool) or not isinstance(mem, int) or mem <= 0):
+        raise ValueError(f"mem_limit_mb must be a positive integer, got {mem!r}")
     jobs = []
     for ds in manifest["datasets"]:
         meta = json.loads((ddir / ds / "splits" / "splits.json").read_text())
@@ -132,13 +326,26 @@ def expand(manifest: dict, out_root: Path, repo: Path) -> list[dict]:
             binary = a["binary"] if os.path.isabs(a["binary"]) else str(repo / a["binary"])
             for seed in manifest["splits"]:
                 sdir = ddir / ds / "splits" / f"s{seed}"
+                run_id = f"{ds}__{arm}__s{seed}"
+                run_dir = out_root / manifest["name"] / "runs" / run_id
                 train = sdir / f"{a.get('train', 'train')}.dat"
+                test = sdir / "test.dat"
+                extra = {}
+                if a.get("standardize_target"):
+                    # Phase 1bn: GP-GOMEA reads the standardized copies in the run directory
+                    extra = {"standardize_target": True, "split_dir": str(sdir),
+                             "src_train_file": str(train), "src_test_file": str(test)}
+                    train = run_dir / f"{a.get('train', 'train')}_std.dat"
+                    test = run_dir / "test_std.dat"
+                if a.get("progress"):
+                    extra["progress"] = True
+                if mem is not None:
+                    extra["mem_limit_mb"] = mem
                 argv = [str(Path(binary).resolve()), "--prob", "symbreg", "--train", str(train)]
-                argv += ["--test", str(sdir / "test.dat"), "--seed", str(seed)]
+                argv += ["--test", str(test), "--seed", str(seed)]
                 argv += ["--parallel", "1", *a["argv"]]
                 if a.get("train") == "trainval":
                     argv += ["--validation", repr(meta["gpgomea_validation_fraction"])]
-                run_id = f"{ds}__{arm}__s{seed}"
                 jobs.append(
                     {
                         "run_id": run_id,
@@ -147,9 +354,10 @@ def expand(manifest: dict, out_root: Path, repo: Path) -> list[dict]:
                         "seed": seed,
                         "argv": argv,
                         "train_file": str(train),
-                        "test_file": str(sdir / "test.dat"),
+                        "test_file": str(test),
                         "wall_cap_s": manifest["wall_cap_s"],
-                        "run_dir": str(out_root / manifest["name"] / "runs" / run_id),
+                        "run_dir": str(run_dir),
+                        **extra,
                     }
                 )
     return jobs
