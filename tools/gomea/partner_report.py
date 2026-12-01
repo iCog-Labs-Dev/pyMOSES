@@ -6,6 +6,7 @@ earlier phase does not change.
 **The spec key `"partners"`**::
 
     "partners": {"dirs": [DIR, ...], "pairs": {arm: partner arm, ...}}
+    "partners": {"dirs": [DIR, ...], "pairs": {arm: [partner arm, ...], ...}}  # round 18
 
 * `dirs`: result directories of the other round (each with `runs/*/summary.json`), as
   `phase_report.py` takes its own: relative to the working directory of the report (the
@@ -13,18 +14,25 @@ earlier phase does not change.
   `../gomea-results/phase1bk/phase1bk-sr`, `phase1bk-sr-100K` and `phase1bk-sr-Dow` (round 16).
 * `pairs`: each arm of this phase that has a partner, and the arm of its partner. Round 17:
   HC-LM and HC-TLS to BASE-TLS, HC-LM-100K and HC-TLS-100K to BASE-TLS-100K.
+  Server round 18 (phase 1bm): the value can also be a non-empty list of distinct partner arms,
+  for an arm with partners in two rounds. Round 18: HC-TLS-PEN to ["BASE-TLS", "HC-TLS"] and
+  HC-TLS-PEN-100K to ["BASE-TLS-100K", "HC-TLS-100K"], with the three directories of round 16
+  and the three of round 17 in `dirs`. A string is the same as a list of one arm, so the report
+  of a spec with strings does not change.
 
 **The rule.** The report first loads its own result directories. Then it loads from `dirs` (a
 later directory overrides an earlier one, as for its own) exactly the partner runs of its own
 runs: the summary of (task, P, seed) is loaded when an own run (task, A, seed) has
-`pairs[A] = P`, and the own runs have no run (task, P, seed). Other summaries of `dirs` (other
-arms, other tasks or seeds, for example the round 16 RV arms, the BASE-TLS-100K runs on Dow or
-the splits that this phase has not run yet) are not loaded. A loaded partner run is then like
-an own run: it pairs by (task, seed), and a failed one counts as infinitely bad.
+`pairs[A] = P` (or P in the list `pairs[A]`), and the own runs have no run (task, P, seed).
+Other summaries of `dirs` (other arms, other tasks or seeds, for example the round 16 RV arms,
+the BASE-TLS-100K runs on Dow or the splits that this phase has not run yet) are not loaded. A
+loaded partner run is then like an own run: it pairs by (task, seed), and a failed one counts as
+infinitely bad.
 
 **Missing partners.** An own run whose partner is not found is not paired (the contrasts take
 the pairs that have all their runs, as for any missing run). The report does not stop. It
-writes OUT_DIR/partners.csv (`PARTNER_FIELDS`), one row for each own run with a partner arm:
+writes OUT_DIR/partners.csv (`PARTNER_FIELDS`), one row for each own run with a partner arm
+(for a list, one row for each partner arm, in the order of the list):
 the task, the seed, the arm, the partner arm, `partner_status` (the partner's status, or
 "missing"), and the directory it came from. OUT_DIR/partners.json has the counts (`expected`,
 `found`, `missing`, `not_ok`) and the list of the missing partners ("task/partner arm/seed").
@@ -42,6 +50,21 @@ from pathlib import Path
 PARTNER_FIELDS = ("task", "seed", "arm", "partner_arm", "partner_status", "partner_dir")
 
 
+def partner_arms(value) -> list[str]:
+    """The partner arms of one value of `pairs`: a string is one arm (round 17), a list is
+    several (server round 18)."""
+    return [value] if isinstance(value, str) else list(value)
+
+
+def _good_value(arm, value) -> bool:
+    """Whether `value` of `pairs[arm]` is another arm, or a non-empty list of distinct other
+    arms (server round 18)."""
+    if isinstance(value, str):
+        return value != arm
+    return (isinstance(value, list) and bool(value) and len(set(value)) == len(value)
+            and all(isinstance(v, str) and v != arm for v in value))
+
+
 def check_spec(spec: dict) -> str | None:
     """An error message for a malformed `"partners"`, else `None`. A spec without the key gives
     `None`."""
@@ -54,9 +77,9 @@ def check_spec(spec: dict) -> str | None:
     if not isinstance(dirs, list) or not dirs or not all(isinstance(d, str) and d for d in dirs):
         return f"bad partners dirs {dirs!r} (want a non-empty list of directories)"
     if not isinstance(pairs, dict) or not pairs or not all(
-            isinstance(k, str) and isinstance(v, str) and k != v for k, v in pairs.items()):
+            isinstance(k, str) and _good_value(k, v) for k, v in pairs.items()):
         return f"bad partners pairs {pairs!r} (want {{arm: another arm}})"
-    if set(pairs) & set(pairs.values()):
+    if set(pairs) & {x for v in pairs.values() for x in partner_arms(v)}:
         return f"bad partners pairs {pairs!r} (a partner arm cannot have a partner)"
     return None
 
@@ -66,8 +89,8 @@ def load(spec: dict, runs: dict) -> dict:
     spec's `"partners"` (see the module docstring). Returns `{(task, partner arm, seed): dir}`
     for the loaded runs."""
     pairs = spec["partners"]["pairs"]
-    want = {(t, pairs[a], k) for t, arms in runs.items() for a, seeds in arms.items()
-            if a in pairs for k in seeds}
+    want = {(t, p, k) for t, arms in runs.items() for a, seeds in arms.items()
+            if a in pairs for p in partner_arms(pairs[a]) for k in seeds}
     want = {(t, p, k) for t, p, k in want if k not in runs.get(t, {}).get(p, {})}
     found: dict = {}
     for d in spec["partners"]["dirs"]:
@@ -94,10 +117,11 @@ def rows(spec: dict, runs: dict, loaded: dict) -> list[dict]:
             if a not in pairs:
                 continue
             for k in sorted(runs[t][a]):
-                s = runs[t].get(pairs[a], {}).get(k)
-                out.append({"task": t, "seed": k, "arm": a, "partner_arm": pairs[a],
-                            "partner_status": "missing" if s is None else s.get("status"),
-                            "partner_dir": loaded.get((t, pairs[a], k), "")})
+                for p in partner_arms(pairs[a]):
+                    s = runs[t].get(p, {}).get(k)
+                    out.append({"task": t, "seed": k, "arm": a, "partner_arm": p,
+                                "partner_status": "missing" if s is None else s.get("status"),
+                                "partner_dir": loaded.get((t, p, k), "")})
     return out
 
 

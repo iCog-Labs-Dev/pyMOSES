@@ -1,0 +1,200 @@
+{
+  "phase": "1bm",
+  "metrics": {
+    "Air": "test_nmse",
+    "Con": "test_nmse",
+    "Dow": "test_nmse",
+    "EnC": "test_nmse",
+    "EnH": "test_nmse",
+    "Tow": "test_nmse",
+    "Yac": "test_nmse"
+  },
+  "primary": [],
+  "extend": false,
+  "pooled_problems": [
+    "Air",
+    "Con",
+    "EnC",
+    "EnH",
+    "Tow",
+    "Yac"
+  ],
+  "partners": {
+    "dirs": [
+      "../gomea-results/phase1bk/phase1bk-sr",
+      "../gomea-results/phase1bk/phase1bk-sr-100K",
+      "../gomea-results/phase1bk/phase1bk-sr-Dow",
+      "../gomea-results/phase1bl/phase1bl-sr",
+      "../gomea-results/phase1bl/phase1bl-sr-100K",
+      "../gomea-results/phase1bl/phase1bl-sr-Dow"
+    ],
+    "pairs": {
+      "HC-TLS-PEN": [
+        "BASE-TLS",
+        "HC-TLS"
+      ],
+      "HC-TLS-PEN-100K": [
+        "BASE-TLS-100K",
+        "HC-TLS-100K"
+      ]
+    }
+  },
+  "contrast_families": [
+    {
+      "name": "P",
+      "role": "primary",
+      "contrasts": [
+        [
+          "basetls-vs-hctlspen",
+          "BASE-TLS",
+          "HC-TLS-PEN",
+          "test_nmse"
+        ],
+        [
+          "basetls100k-vs-hctlspen100k",
+          "BASE-TLS-100K",
+          "HC-TLS-PEN-100K",
+          "test_nmse"
+        ],
+        [
+          "basetls-vs-hctlspen-size",
+          "BASE-TLS",
+          "HC-TLS-PEN",
+          "program_size"
+        ],
+        [
+          "basetls100k-vs-hctlspen100k-size",
+          "BASE-TLS-100K",
+          "HC-TLS-PEN-100K",
+          "program_size"
+        ]
+      ]
+    },
+    {
+      "name": "S",
+      "role": "secondary",
+      "contrasts": [
+        [
+          "hctlspen-vs-hctls",
+          "HC-TLS-PEN",
+          "HC-TLS",
+          "test_nmse"
+        ],
+        [
+          "hctlspen-vs-hctls-size",
+          "HC-TLS-PEN",
+          "HC-TLS",
+          "program_size"
+        ],
+        [
+          "hctlspen-vs-hctls-cpu",
+          "HC-TLS-PEN",
+          "HC-TLS",
+          "cpu_s"
+        ],
+        [
+          "hctlspen100k-vs-hctls100k",
+          "HC-TLS-PEN-100K",
+          "HC-TLS-100K",
+          "test_nmse"
+        ],
+        [
+          "hctlspen100k-vs-hctls100k-size",
+          "HC-TLS-PEN-100K",
+          "HC-TLS-100K",
+          "program_size"
+        ],
+        [
+          "hctlspen100k-vs-hctls100k-cpu",
+          "HC-TLS-PEN-100K",
+          "HC-TLS-100K",
+          "cpu_s"
+        ],
+        [
+          "basetls-vs-hctlspen-train",
+          "BASE-TLS",
+          "HC-TLS-PEN",
+          "train_nmse"
+        ],
+        [
+          "basetls100k-vs-hctlspen100k-train",
+          "BASE-TLS-100K",
+          "HC-TLS-PEN-100K",
+          "train_nmse"
+        ],
+        [
+          "basetls-vs-hctlspen-cpu",
+          "BASE-TLS",
+          "HC-TLS-PEN",
+          "cpu_s"
+        ],
+        [
+          "basetls100k-vs-hctlspen100k-cpu",
+          "BASE-TLS-100K",
+          "HC-TLS-PEN-100K",
+          "cpu_s"
+        ]
+      ]
+    },
+    {
+      "name": "D",
+      "role": "descriptive",
+      "per_dataset": true,
+      "contrasts": [
+        [
+          "basetls-vs-hctlspen",
+          "BASE-TLS",
+          "HC-TLS-PEN",
+          "test_nmse"
+        ],
+        [
+          "basetls100k-vs-hctlspen100k",
+          "BASE-TLS-100K",
+          "HC-TLS-PEN-100K",
+          "test_nmse"
+        ],
+        [
+          "basetls-vs-hctlspen-size",
+          "BASE-TLS",
+          "HC-TLS-PEN",
+          "program_size"
+        ],
+        [
+          "basetls100k-vs-hctlspen100k-size",
+          "BASE-TLS-100K",
+          "HC-TLS-PEN-100K",
+          "program_size"
+        ]
+      ]
+    },
+    {
+      "name": "DD",
+      "role": "descriptive",
+      "per_dataset": true,
+      "problems": [
+        "Dow"
+      ],
+      "contrasts": [
+        [
+          "dow-basetls-vs-hctlspen",
+          "BASE-TLS",
+          "HC-TLS-PEN",
+          "test_nmse"
+        ],
+        [
+          "dow-hctlspen-vs-hctls",
+          "HC-TLS-PEN",
+          "HC-TLS",
+          "test_nmse"
+        ]
+      ]
+    }
+  ],
+  "anytime_ratios": {
+    "HC-TLS-PEN": "BASE-TLS",
+    "HC-TLS-PEN-100K": "BASE-TLS-100K"
+  },
+  "deme_table": true,
+  "size_terms": true,
+  "run_table": true
+}

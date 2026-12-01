@@ -1,0 +1,212 @@
+{
+  "phase": "1bm-b",
+  "metrics": {
+    "Air": "test_nmse",
+    "Con": "test_nmse",
+    "Dow": "test_nmse",
+    "EnC": "test_nmse",
+    "EnH": "test_nmse",
+    "Tow": "test_nmse",
+    "Yac": "test_nmse"
+  },
+  "primary": [],
+  "extend": false,
+  "pooled_problems": [
+    "Air",
+    "Con",
+    "EnC",
+    "EnH",
+    "Tow",
+    "Yac"
+  ],
+  "partners": {
+    "dirs": [
+      "../gomea-results/phase1bk/phase1bk-sr",
+      "../gomea-results/phase1bk/phase1bk-sr-100K",
+      "../gomea-results/phase1bk/phase1bk-sr-Dow",
+      "../gomea-results/phase1bm/phase1bm-sr",
+      "../gomea-results/phase1bm/phase1bm-sr-100K",
+      "../gomea-results/phase1bm/phase1bm-sr-Dow"
+    ],
+    "pairs": {
+      "BASE-TLS-ALL": [
+        "BASE-TLS",
+        "HC-TLS-PEN"
+      ],
+      "BASE-TLS-ALL-100K": [
+        "BASE-TLS-100K",
+        "HC-TLS-PEN-100K"
+      ]
+    }
+  },
+  "contrast_families": [
+    {
+      "name": "BP",
+      "role": "primary",
+      "contrasts": [
+        [
+          "basetlsall-vs-basetls",
+          "BASE-TLS-ALL",
+          "BASE-TLS",
+          "test_nmse"
+        ],
+        [
+          "basetlsall-vs-basetls-size",
+          "BASE-TLS-ALL",
+          "BASE-TLS",
+          "program_size"
+        ],
+        [
+          "basetlsall-vs-basetls-cpu",
+          "BASE-TLS-ALL",
+          "BASE-TLS",
+          "cpu_s"
+        ],
+        [
+          "basetlsall100k-vs-basetls100k",
+          "BASE-TLS-ALL-100K",
+          "BASE-TLS-100K",
+          "test_nmse"
+        ],
+        [
+          "basetlsall100k-vs-basetls100k-size",
+          "BASE-TLS-ALL-100K",
+          "BASE-TLS-100K",
+          "program_size"
+        ],
+        [
+          "basetlsall100k-vs-basetls100k-cpu",
+          "BASE-TLS-ALL-100K",
+          "BASE-TLS-100K",
+          "cpu_s"
+        ]
+      ]
+    },
+    {
+      "name": "BS",
+      "role": "secondary",
+      "contrasts": [
+        [
+          "hctlspen-vs-basetlsall",
+          "HC-TLS-PEN",
+          "BASE-TLS-ALL",
+          "test_nmse"
+        ],
+        [
+          "hctlspen-vs-basetlsall-size",
+          "HC-TLS-PEN",
+          "BASE-TLS-ALL",
+          "program_size"
+        ],
+        [
+          "hctlspen-vs-basetlsall-cpu",
+          "HC-TLS-PEN",
+          "BASE-TLS-ALL",
+          "cpu_s"
+        ],
+        [
+          "hctlspen100k-vs-basetlsall100k",
+          "HC-TLS-PEN-100K",
+          "BASE-TLS-ALL-100K",
+          "test_nmse"
+        ],
+        [
+          "hctlspen100k-vs-basetlsall100k-size",
+          "HC-TLS-PEN-100K",
+          "BASE-TLS-ALL-100K",
+          "program_size"
+        ],
+        [
+          "hctlspen100k-vs-basetlsall100k-cpu",
+          "HC-TLS-PEN-100K",
+          "BASE-TLS-ALL-100K",
+          "cpu_s"
+        ],
+        [
+          "basetlsall-vs-basetls-train",
+          "BASE-TLS-ALL",
+          "BASE-TLS",
+          "train_nmse"
+        ],
+        [
+          "basetlsall100k-vs-basetls100k-train",
+          "BASE-TLS-ALL-100K",
+          "BASE-TLS-100K",
+          "train_nmse"
+        ]
+      ]
+    },
+    {
+      "name": "BD",
+      "role": "descriptive",
+      "per_dataset": true,
+      "contrasts": [
+        [
+          "basetlsall-vs-basetls",
+          "BASE-TLS-ALL",
+          "BASE-TLS",
+          "test_nmse"
+        ],
+        [
+          "basetlsall-vs-basetls-size",
+          "BASE-TLS-ALL",
+          "BASE-TLS",
+          "program_size"
+        ],
+        [
+          "basetlsall-vs-basetls-cpu",
+          "BASE-TLS-ALL",
+          "BASE-TLS",
+          "cpu_s"
+        ],
+        [
+          "basetlsall100k-vs-basetls100k",
+          "BASE-TLS-ALL-100K",
+          "BASE-TLS-100K",
+          "test_nmse"
+        ],
+        [
+          "basetlsall100k-vs-basetls100k-size",
+          "BASE-TLS-ALL-100K",
+          "BASE-TLS-100K",
+          "program_size"
+        ],
+        [
+          "basetlsall100k-vs-basetls100k-cpu",
+          "BASE-TLS-ALL-100K",
+          "BASE-TLS-100K",
+          "cpu_s"
+        ]
+      ]
+    },
+    {
+      "name": "BDD",
+      "role": "descriptive",
+      "per_dataset": true,
+      "problems": [
+        "Dow"
+      ],
+      "contrasts": [
+        [
+          "dow-basetlsall-vs-basetls",
+          "BASE-TLS-ALL",
+          "BASE-TLS",
+          "test_nmse"
+        ],
+        [
+          "dow-hctlspen-vs-basetlsall",
+          "HC-TLS-PEN",
+          "BASE-TLS-ALL",
+          "test_nmse"
+        ]
+      ]
+    }
+  ],
+  "anytime_ratios": {
+    "BASE-TLS-ALL": "BASE-TLS",
+    "BASE-TLS-ALL-100K": "BASE-TLS-100K"
+  },
+  "deme_table": true,
+  "size_terms": true,
+  "run_table": true
+}

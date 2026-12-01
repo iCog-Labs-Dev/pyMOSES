@@ -34,6 +34,7 @@ SPEC_JSON (one per phase, `configs/gomea/<phase>/spec.json`)::
      "rv_table": true,                     # optional (server round 16, 1bk), default false
      "pooled_problems": [problem, ...],    # optional (server round 17, 1bl)
      "partners": {"dirs": [...], "pairs": {arm: arm, ...}}}  # optional (server round 17, 1bl)
+                                     # (a list of arms: server round 18, 1bm)
 
 A contrast takes its problem's metric, or the optional fifth element (server round 3,
 1ap: program size as the primary metric and test NMSE as the secondary one for the same
@@ -175,6 +176,8 @@ the report does not change:
 * `"partners"` (`partner_report.py`): result directories of another round, from which the
   report loads the partner runs of its own runs (round 17: BASE-TLS and BASE-TLS-100K of round
   16). OUT_DIR/partners.csv and partners.json list each partner run and the missing ones.
+  Server round 18 (1bm): a value of `"pairs"` can be a list of partner arms (HC-TLS-PEN to
+  BASE-TLS of round 16 and HC-TLS of round 17); a spec with strings gives the same report.
 
 A run with the summary key `hc_progress_error` (round 17: the HC progress hook stopped writing
 after a write error; the RV16 review of round 17, G1): the round 16 tables do not use its
