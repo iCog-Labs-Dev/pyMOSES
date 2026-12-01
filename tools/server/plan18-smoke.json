@@ -1,0 +1,81 @@
+{
+  "name": "server-round18-smoke",
+  "description": "Smoke test of the round-18 chain (a local rehearsal): limited pytest (tests/server, the tests of the round 18 runner, arm and report, and the tests of the round 13 to 17 runner and report), the mux11 repro run, then the partners in miniature, so the smoke needs no round 16 or round 17 results: smoke18-1bk (configs/gomea/server-smoke18-1bk: BASE-TLS and BASE-TLS-100K of round 16, old splits 1 and 2, 1,000 and 2,000 evaluations; 26 jobs) and smoke18-1bl (configs/gomea/server-smoke18-1bl: HC-TLS and HC-TLS-100K of round 17, the same splits and budgets; 26 jobs); then Part A in miniature (configs/gomea/server-smoke18-1bm: the same three manifests, arm, flags, keys and spec as 1bm, old splits 1 and 2, 1,000 and 2,000 evaluations, a wall cap of 300 s; the spec reads the partners of smoke18-1bk and smoke18-1bl; 26 jobs). The smoke never uses splits 81-90. No extension. Then smoke18b (Part B). Uses its own state dir, so it never marks real steps done.",
+  "state_dir": "server-run18-smoke",
+  "steps": [
+    {
+      "id": "S0",
+      "type": "check",
+      "pytest": {
+        "args": [
+          "tests/server",
+          "tests/gomea/test_round18_runner.py",
+          "tests/gomea/test_round18_report.py",
+          "tests/gomea/test_hc_tls_pen.py",
+          "tests/gomea/test_hc_progress.py",
+          "tests/gomea/test_round17_runner.py",
+          "tests/gomea/test_round17_report.py",
+          "tests/gomea/test_round16_runner.py",
+          "tests/gomea/test_round16_report.py",
+          "tests/gomea/test_round15_report.py",
+          "tests/gomea/test_round14_linear.py",
+          "tests/gomea/test_round13_runner_report.py",
+          "tests/gomea/test_hc_tls.py",
+          "tests/gomea/test_capped_hc.py",
+          "tests/gomea/test_sr_eval_terms.py"
+        ]
+      },
+      "repro": {
+        "only": [
+          "1ae-mux11-GOMEA-s3001"
+        ]
+      }
+    },
+    {
+      "id": "smoke18-1bk",
+      "type": "phase",
+      "phase": "server-smoke18-1bk",
+      "requires": [
+        "datasets:Air,Con,Dow,EnC,EnH,Tow,Yac:1-2"
+      ],
+      "per_run_mb": 5120,
+      "manifest_per_run_mb": {
+        "sr-100K.json": 8192,
+        "sr-Dow.json": 8192
+      }
+    },
+    {
+      "id": "smoke18-1bl",
+      "type": "phase",
+      "phase": "server-smoke18-1bl",
+      "requires": [
+        "datasets:Air,Con,Dow,EnC,EnH,Tow,Yac:1-2"
+      ],
+      "per_run_mb": 4096,
+      "manifest_per_run_mb": {
+        "sr-Dow.json": 8192,
+        "sr-100K.json": 6553
+      }
+    },
+    {
+      "id": "smoke18-1bm",
+      "type": "phase",
+      "phase": "server-smoke18-1bm",
+      "requires": [
+        "datasets:Air,Con,Dow,EnC,EnH,Tow,Yac:1-2",
+        "summaries:server-smoke18-1bk/server-smoke18-1bk-sr:BASE-TLS:Air,Con,EnC,EnH,Tow,Yac:1-2",
+        "summaries:server-smoke18-1bk/server-smoke18-1bk-sr-100K:BASE-TLS-100K:Air,Con,EnC,EnH,Tow,Yac:1-2",
+        "summaries:server-smoke18-1bk/server-smoke18-1bk-sr-Dow:BASE-TLS:Dow:1-2",
+        "summaries:server-smoke18-1bl/server-smoke18-1bl-sr:HC-TLS:Air,Con,EnC,EnH,Tow,Yac:1-2",
+        "summaries:server-smoke18-1bl/server-smoke18-1bl-sr-100K:HC-TLS-100K:Air,Con,EnC,EnH,Tow,Yac:1-2",
+        "summaries:server-smoke18-1bl/server-smoke18-1bl-sr-Dow:HC-TLS:Dow:1-2"
+      ],
+      "per_run_mb": 4096,
+      "manifest_per_run_mb": {
+        "sr-Dow.json": 8192,
+        "sr-100K.json": 6553
+      }
+    }
+  ],
+  "then": "smoke18b"
+}

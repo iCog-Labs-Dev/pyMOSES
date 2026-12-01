@@ -1,0 +1,34 @@
+{
+  "name": "server-smoke18-1bl-sr-Dow",
+  "datasets_dir": "../gomea-results/phase1f/datasets",
+  "datasets": [
+    "Dow"
+  ],
+  "splits": [
+    1,
+    2
+  ],
+  "wall_cap_s": 300,
+  "mem_limit_mb": 8192,
+  "clip_test_nmse": true,
+  "plain_nmse": true,
+  "hc_anytime": true,
+  "arms": {
+    "HC-TLS": {
+      "binary": ".venv/bin/moses",
+      "budget": {
+        "evals": 1000
+      },
+      "argv": [
+        "-a",
+        "hc",
+        "--knob-probe-baseline",
+        "reduced",
+        "--linear-scaling",
+        "terms",
+        "--const-opt",
+        "none"
+      ]
+    }
+  }
+}

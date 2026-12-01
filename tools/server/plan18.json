@@ -1,0 +1,33 @@
+{
+  "name": "server-round18-2026-12",
+  "description": "SERVER-ROUND18-PREREGISTRATION.md (with amendment A1), the first plan of two, split by arm: S0, then Part A, phase 1bm (configs/gomea/phase1bm: HC-TLS-PEN, the HC-TLS flags of round 17 with the complexity penalty of BASE-TLS, -a hc-capped with no deme cap and --gomea-accept-complexity-ratio 0.125; 20,000 and 100,000 evaluations per run, no time limit; 6 datasets (Air, Con, EnC, EnH, Tow, Yac) at both budgets and Dow at 20,000 only; splits 81-90; 130 MOSES runs; the Part A report). Three manifests: sr.json (4,096 MB), sr-Dow.json (8,192 MB) and sr-100K.json (6,553 MB, wall cap 72,000 s): the limits and W of round 17 (11, 7 and 9 runs at a time). The partners do not run again: the report reads BASE-TLS of round 16 from ../gomea-results/phase1bk/ and HC-TLS of round 17 from ../gomea-results/phase1bl/ (spec key \"partners\", a list of two partner arms), and the step needs their 260 summaries (the \"summaries:\" requirements; else the step is skipped with the reason in the log). The agent estimate before the local pilot: about 310 CPU-h, about 36 h. No extension, no choice step, no adoption rule. Then round18b runs Part B (BASE-TLS-ALL).",
+  "state_dir": "server-run18",
+  "steps": [
+    {
+      "id": "S0",
+      "type": "check",
+      "pytest": {},
+      "repro": {}
+    },
+    {
+      "id": "phase1bm",
+      "type": "phase",
+      "phase": "phase1bm",
+      "requires": [
+        "datasets:Air,Con,Dow,EnC,EnH,Tow,Yac:81-90",
+        "summaries:phase1bk/phase1bk-sr:BASE-TLS:Air,Con,EnC,EnH,Tow,Yac:81-90",
+        "summaries:phase1bk/phase1bk-sr-100K:BASE-TLS-100K:Air,Con,EnC,EnH,Tow,Yac:81-90",
+        "summaries:phase1bk/phase1bk-sr-Dow:BASE-TLS:Dow:81-90",
+        "summaries:phase1bl/phase1bl-sr:HC-TLS:Air,Con,EnC,EnH,Tow,Yac:81-90",
+        "summaries:phase1bl/phase1bl-sr-100K:HC-TLS-100K:Air,Con,EnC,EnH,Tow,Yac:81-90",
+        "summaries:phase1bl/phase1bl-sr-Dow:HC-TLS:Dow:81-90"
+      ],
+      "per_run_mb": 4096,
+      "manifest_per_run_mb": {
+        "sr-Dow.json": 8192,
+        "sr-100K.json": 6553
+      }
+    }
+  ],
+  "then": "round18b"
+}

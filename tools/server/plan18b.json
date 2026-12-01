@@ -1,0 +1,26 @@
+{
+  "name": "server-round18b-2026-12",
+  "description": "The second plan of round 18 (SERVER-ROUND18-PREREGISTRATION.md, amendment A1; it starts by itself when round18 ends): Part B, phase 1bm-b (configs/gomea/phase1bm-b: BASE-TLS-ALL, the round 16 BASE-TLS argv with --gomea-deme-store all in place of --gomea-deme-store accepted, --gomea-trace 1 kept; 20,000 and 100,000 evaluations per run; the 6 datasets at both budgets and Dow at 20,000 only; splits 81-90; 130 MOSES runs; the Part B report in ../gomea-results/phase1bm-b/report-stage1). Three manifests: sr.json (5,120 MB), sr-Dow.json (8,192 MB) and sr-100K.json (8,192 MB, wall cap 72,000 s): the round 16 BASE-TLS limits until the local pilot sets the final values (11, 7 and 7 runs at a time). The report reads BASE-TLS of round 16 from ../gomea-results/phase1bk/ and HC-TLS-PEN of Part A from ../gomea-results/phase1bm/, and the step needs their 260 summaries. Part B has its own families and report folder, so it cannot change a Part A verdict. The agent estimate before the local pilot: about 140-220 CPU-h, about 20-30 h. No S0 (round18 ran it on the same commit).",
+  "state_dir": "server-run18b",
+  "steps": [
+    {
+      "id": "phase1bm-b",
+      "type": "phase",
+      "phase": "phase1bm-b",
+      "requires": [
+        "datasets:Air,Con,Dow,EnC,EnH,Tow,Yac:81-90",
+        "summaries:phase1bk/phase1bk-sr:BASE-TLS:Air,Con,EnC,EnH,Tow,Yac:81-90",
+        "summaries:phase1bk/phase1bk-sr-100K:BASE-TLS-100K:Air,Con,EnC,EnH,Tow,Yac:81-90",
+        "summaries:phase1bk/phase1bk-sr-Dow:BASE-TLS:Dow:81-90",
+        "summaries:phase1bm/phase1bm-sr:HC-TLS-PEN:Air,Con,EnC,EnH,Tow,Yac:81-90",
+        "summaries:phase1bm/phase1bm-sr-100K:HC-TLS-PEN-100K:Air,Con,EnC,EnH,Tow,Yac:81-90",
+        "summaries:phase1bm/phase1bm-sr-Dow:HC-TLS-PEN:Dow:81-90"
+      ],
+      "per_run_mb": 5120,
+      "manifest_per_run_mb": {
+        "sr-100K.json": 8192,
+        "sr-Dow.json": 8192
+      }
+    }
+  ]
+}

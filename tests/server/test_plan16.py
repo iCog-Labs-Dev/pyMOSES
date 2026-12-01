@@ -311,8 +311,9 @@ def test_datasets_and_fresh_splits_and_no_extension():
 
 # Server round 17 (1bl) pairs each run with the round 16 run of the same dataset and split
 # (SERVER-ROUND17-PREREGISTRATION.md, "Pairing with round 16"), so it uses splits 81-90 by
-# design. It is a later round, not an earlier one.
-LATER = ("phase1bl", "phase1bl-a")
+# design. It is a later round, not an earlier one. Server round 18 (1bm and 1bm-b) pairs with
+# rounds 16 and 17 in the same way (SERVER-ROUND18-PREREGISTRATION.md, "Rules").
+LATER = ("phase1bl", "phase1bl-a", "phase1bm", "phase1bm-b")
 
 
 def test_splits_81_to_90_are_new():
