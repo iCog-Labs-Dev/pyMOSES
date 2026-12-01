@@ -25,7 +25,12 @@ rows; the variance used is that of the rows it was trained on plus held out, i.e
 train file) and `test_nmse`. Without `--linearscaling`, GP-GOMEA prints the plain MSE of the
 program's own output, (y - p)^2, on each split (`SymbolicRegressionFitness::ComputeMSE`,
 `GetValidationFit` and `GetTestFit` with a = 0, b = 1), so the same conversion gives the plain
-NMSE.
+NMSE. With `--linearscaling` (Phase 1bn A2, GPG-LS-20K), each printed MSE is that of the scaled
+model a + b*p, with (a, b) the least-squares fit on GP-GOMEA's training rows, on the training,
+validation and test rows; `best_fit` of `stats_generations.txt` is the same training value. So
+`train_nmse`, `test_nmse` and the progress curve are the NMSE of the scaled model's predictions,
+in % of the variance of the target, as for the other arms (`tests/gomea/test_phase1bn_a2.py`
+checks this against the real binary).
 
 **Phase 1bn (`PHASE1BN-PREREGISTRATION.md`; opt-in, new fields only).** An arm without these
 keys, and a manifest without `mem_limit_mb`, give the command line, the files and the summary of
