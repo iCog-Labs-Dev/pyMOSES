@@ -84,3 +84,22 @@ quality. This phase compares the two tools at an equal number of evaluations.
 * Raw runs in `../gomea-results/phase1bn/`; the report tables in `docs/gomea/phase1bn-results/`.
 * A findings document after the run, and a new dashboard artifact.
 * **No adoption rule:** this phase decides no default.
+
+## Amendment A1 (2026-12-01, before any full run; approved by the user: "Yes let's approve the changes.")
+
+The build and its smoke run (split 81 of Tow and Yac; no NMSE read) showed two fairness problems.
+
+1. **No linear fit at scoring for MOSES.** The part B runner fits a + b·f on train to each MOSES
+   candidate, selects the candidate on that fitted validation NMSE and reports that fitted test
+   NMSE (`moses_sr_runner.py`, `nmse_scaled`). GPG-NOLS-20K has no such fit. Change: MOSES-CPP-20K
+   selects its candidate on the validation NMSE of the program's own output, and `test_nmse` is that
+   program's own test NMSE. The fitted values stay in the summary as a secondary, descriptive result.
+   Origin: the build subagent found it; the agent proposed the change.
+2. **An exact evaluation limit for GP-GOMEA.** GP-GOMEA checks the limit once per IMS cycle
+   (`src/RunHandling/IMSHandler.cpp:47`, upstream 750220c), and one cycle can run generations of
+   several populations. The smoke run did 25,287 evaluations on Yac (26 % over). Change: a small
+   source patch stops all variation at the limit, built as a separate binary; the old binary does not
+   change. Population 64 stays. Origin: the agent.
+
+**Text fix:** the part B target rescale is y' = 10(y − mean)/sd (sd 10, not 1). GPG-NOLS-20K gets
+the same transform. The NMSE does not change.

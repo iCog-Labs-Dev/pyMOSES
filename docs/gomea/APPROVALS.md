@@ -867,3 +867,6 @@ user confirms it.
   * Start population 64 for GP-GOMEA (the overshoot of its evaluation limit): the agent's
     recommendation, approved with the plan.
   * 6 runs at a time: 6.1 GB was free at the check.
+* **Phase 1bn amendment A1 approved (2026-12-01):** no a + b·f fit at scoring for MOSES (selection and
+  test NMSE on the program's own output), and a GP-GOMEA patch for an exact evaluation limit. The
+  user: "Yes let's approve the changes."
