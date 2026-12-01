@@ -1,0 +1,36 @@
+{
+  "name": "phase1bm-pilot-sr",
+  "datasets_dir": "../gomea-results/phase1f/datasets",
+  "datasets": [
+    "Con",
+    "Yac"
+  ],
+  "splits": [
+    1
+  ],
+  "wall_cap_s": 36000,
+  "mem_limit_mb": 4096,
+  "clip_test_nmse": true,
+  "plain_nmse": true,
+  "hc_anytime": true,
+  "arms": {
+    "HC-TLS-PEN": {
+      "binary": ".venv/bin/moses",
+      "budget": {
+        "evals": 20000
+      },
+      "argv": [
+        "-a",
+        "hc-capped",
+        "--knob-probe-baseline",
+        "reduced",
+        "--linear-scaling",
+        "terms",
+        "--const-opt",
+        "none",
+        "--gomea-accept-complexity-ratio",
+        "0.125"
+      ]
+    }
+  }
+}

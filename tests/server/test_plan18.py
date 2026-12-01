@@ -757,3 +757,23 @@ def test_the_phases_run_with_their_own_workers_and_the_partner_requirements(tmp_
     wd = [(e.get("manifest"), e["per_run_mb"]) for e in events if e["event"] == "workers_decision"]
     assert wd == [(None, 4096), ("sr-Dow.json", 8192), ("sr-100K.json", 6553),
                   (None, 5120), ("sr-100K.json", 8192), ("sr-Dow.json", 8192)]
+
+
+# ---- the local pilot (run by hand, not by a plan)
+
+
+@pytest.mark.parametrize("pilot, full", [("phase1bm-pilot", "phase1bm"),
+                                         ("phase1bm-b-pilot", "phase1bm-b")])
+def test_the_pilot_runs_the_arms_of_the_phase_on_old_split_1(pilot, full):
+    """"Local pilot" and A1: Con and Yac at both budgets, Tow at 100,000, old split 1, with the
+    arm, flags, keys, limits and wall caps of the phase's own manifests (the gate: peak RSS at
+    most 50 % of the limit)."""
+    q = CONFIGS / pilot
+    assert sorted(f.name for f in q.iterdir()) == ["spec.json", "sr-100K.json", "sr.json"]
+    for n, ds in (("sr.json", ["Con", "Yac"]), ("sr-100K.json", ["Con", "Yac", "Tow"])):
+        m, fm = load(q / n), load(CONFIGS / full / n)
+        assert m["name"] == fm["name"].replace(full, pilot)
+        assert m["datasets"] == ds and m["splits"] == [1]
+        assert {k: v for k, v in m.items() if k not in ("name", "datasets", "splits")} == {
+            k: v for k, v in fm.items() if k not in ("name", "datasets", "splits")}
+    assert load(q / "spec.json")["metrics"] == dict.fromkeys(("Con", "Yac", "Tow"), "test_nmse")
