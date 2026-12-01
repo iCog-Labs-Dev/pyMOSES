@@ -870,3 +870,7 @@ user confirms it.
 * **Phase 1bn amendment A1 approved (2026-12-01):** no a + b·f fit at scoring for MOSES (selection and
   test NMSE on the program's own output), and a GP-GOMEA patch for an exact evaluation limit. The
   user: "Yes let's approve the changes."
+* **Phase 1bn amendment A2 approved (2026-12-01):** two GP-GOMEA arms, GPG-LS-20K (splits 81–90) and
+  GPG-NOLS-1000S (splits 1–10, against the part B partners, MOSES rescored without the fit). The
+  user: "yes let's do that. Let's run both the GP-GOMEA with linearscaling at 20K and GP-GOMEA without
+  one at the 1000s limit".

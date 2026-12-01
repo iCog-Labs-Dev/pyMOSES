@@ -103,3 +103,40 @@ The build and its smoke run (split 81 of Tow and Yac; no NMSE read) showed two f
 
 **Text fix:** the part B target rescale is y' = 10(y − mean)/sd (sd 10, not 1). GPG-NOLS-20K gets
 the same transform. The NMSE does not change.
+
+## Amendment A2 (2026-12-01, after the A1 results; approved by the user: "yes let's do that. Let's run both the GP-GOMEA with linearscaling at 20K and GP-GOMEA without one at the 1000s limit")
+
+**Why.** At 20,000 evaluations without linear scaling, GP-GOMEA tied MOSES. At 1,000 s (part B) it was
+better on every dataset. Between the two tests, two things changed together: the evaluations and
+linear scaling. The two new arms separate them. Origin: the agent proposed the 20K arm; the user added
+the 1,000 s arm.
+
+**New arms** (7 datasets: Air, Con, EnC, EnH, Tow, Yac, Dow):
+
+| Arm | Splits | Setting |
+|---|---|---|
+| GPG-LS-20K | 81–90 | GPG-NOLS-20K with `--linearscaling` (same patched binary, population 64, standardized target). |
+| GPG-NOLS-1000S | 1–10 (part B) | The part B GP-GOMEA argv without `--linearscaling`: population 500, IMS 4_1, `--time 1000`, `--generations -1`; standardized target; the patched binary (identical to the old one when no evaluation limit is set). 4,096 MB per run, wall cap 1,800 s. |
+
+**Partners, no new runs:** at 20K, the phase 1bn arms; at 1,000 s, the part B runs GPG-IMS4 (with linear
+scaling) and MOSES-CPP (splits 1–10). The MOSES partner is rescored offline with the A1 rule: from its
+10 stored candidates, the selection and the test NMSE use the program's own output, with no fit.
+
+**Families** (test NMSE, paired by split; the verdict rule of this phase):
+* **F3** (20K, pooled over the 6 datasets without Dow, Holm over 3): GPG-LS-20K vs GPG-NOLS-20K;
+  GPG-LS-20K vs MOSES-CPP-20K; BASE-TLS vs GPG-LS-20K.
+* **F4** (20K, per dataset, Holm over 7): GPG-LS-20K vs MOSES-CPP-20K.
+* **F5** (1,000 s, pooled over 6, Holm over 2): GPG-NOLS-1000S vs MOSES-1000S (rescored);
+  GPG-NOLS-1000S vs GPG-LS-1000S (part B).
+* **F6** (1,000 s, per dataset, Holm over 7): GPG-NOLS-1000S vs MOSES-1000S (rescored).
+* **Descriptive:** evaluations, CPU, memory and size per run, and training error against evaluations.
+
+**Limits:** a time budget depends on the machine and its load. Part B ran on this machine with 16 runs
+at a time; the new arm runs at nice 19 beside the user's work, so the report gives the evaluations of
+each run. The 20K cells (splits 81–90) and the 1,000 s cells (splits 1–10) are not paired with each
+other.
+
+**Run:** local, nice 19. GPG-LS-20K first (under a minute), then the offline rescoring, then
+GPG-NOLS-1000S with W = floor((available MB − 1,000) / 1,000), from 1 to 6, at its start (part B
+GP-GOMEA used a median of 0.4–1.6 GB per run and at most 3.0 GB). About 19.4 CPU-h: about 10 h at
+W = 2, about 5 h at W = 4.
