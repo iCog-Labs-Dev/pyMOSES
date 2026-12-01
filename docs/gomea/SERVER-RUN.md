@@ -1715,3 +1715,184 @@ of `smoke17-1bk`; 26 jobs), then it chains to `plan17b-smoke.json` (`smoke17b`: 
 and 2; 26 runs kept, 26 new). The smoke never uses splits 81-90. The state is in
 `server-run17-smoke/` and `server-run17b-smoke/`. The smoke plans are for a local check before a
 push, not a server step.
+
+## Round 18
+
+The eighteenth round (`SERVER-ROUND18-PREREGISTRATION.md`, with amendment A1) has two parts in
+two plans that chain. The plans are split by arm, not by splits:
+
+* **Part A, phase 1bm** (`tools/server/plan18.json`, `round18`): HC-TLS-PEN, the HC-TLS arm of
+  round 17 with the complexity penalty of BASE-TLS in HC's step choice. Does HC-TLS still tie
+  BASE-TLS on test error with the same penalty, and are its programs as small? S0, then 1bm
+  (`configs/gomea/phase1bm`, splits 81-90, 130 runs, the Part A report). Its state is in
+  `../gomea-results/server-run18/`. It has `"then": "round18b"`.
+* **Part B, phase 1bm-b** (`tools/server/plan18b.json`, `round18b`): BASE-TLS-ALL, the round 16
+  BASE-TLS arm with `--gomea-deme-store all` (amendment A1). Does the size and CPU advantage of
+  BASE-TLS come from GOMEA's search or from its deme store? 1bm-b (`configs/gomea/phase1bm-b`,
+  splits 81-90, 130 runs, the Part B report). It starts by itself when round18 ends. It has no
+  S0. Its state is in `../gomea-results/server-run18b/`.
+
+The agent estimate before the local pilot is about 310 CPU-h and about 36 h for round18, and
+about 140-220 CPU-h and about 20-30 h for round18b (amendment A1). The pilot can change it.
+There is no Boolean phase.
+
+**The partners are on the server already.** The partner runs do not run again. The server has
+`gomea-results/phase1bk/` (round 16: BASE-TLS and BASE-TLS-100K) and `gomea-results/phase1bl/`
+(round 17: HC-TLS and HC-TLS-100K). Part A reads both. Part B reads `phase1bk/` and the Part A
+results of this round (`gomea-results/phase1bm/`).
+
+**One-time server steps before the round:**
+
+1. Make sure that round 17b has ended. Two rounds never run at the same time:
+
+       bash tools/server/status.sh --plan round17
+
+   The `chain:` section must show round17 and round17b DONE.
+2. Update the clone to the branch commit that has this section:
+
+       git pull --ff-only
+
+3. Run the set-up again:
+
+       bash tools/server/setup.sh
+
+   It must end with `SETUP OK`. The splits 81-90 of rounds 16 and 17 are already built; set-up
+   checks them again.
+4. Start the round. One command starts the chain; round18b starts by itself when round18 ends:
+
+       bash tools/server/start.sh --plan round18
+
+That is all. Do not run a separate smoke test on the server. S0 records a failure in the log and
+in `round-summary.md`, but it does not stop the phase. There is no choice step, no extension and
+no adoption rule. Each plan writes its own `round-summary.md` and final bundle. **Bring back
+both final bundles, from `server-run18/` and `server-run18b/`.** The bundle of round18 has the
+Part A runs and report; the bundle of round18b has the Part B runs and report.
+
+**Following and stopping the chain:** as in round 17, with `--plan round18`
+(`status.sh`, `stop.sh`, `start.sh`, `tail -f ../gomea-results/server-run18/run.log`, then
+`server-run18b/run.log`). The lock and the stop marker are in `server-run18/`. Autostart: run
+`uninstall_autostart.sh`, then `install_autostart.sh --plan round18`.
+
+**Two report folders.** Part A writes its report to `gomea-results/phase1bm/report-stage1` and
+Part B to `gomea-results/phase1bm-b/report-stage1`. Each part has its own spec and its own Holm
+families, so Part B cannot change a Part A verdict, and the Part A report is complete when
+round18 ends. Start `round18` only. Do not start `round18b` by itself before round18 is DONE:
+its step needs the HC-TLS-PEN summaries of Part A.
+
+**The partner requirements** (the requirement kind `summaries:DIR:ARM:A,B,...:LO-HI` of round
+17). Each step needs 260 partner summaries, splits 81-90:
+
+| Step | Partner summaries |
+|---|---|
+| `phase1bm` (round18) | BASE-TLS (`phase1bk/phase1bk-sr`, 60), BASE-TLS-100K (`phase1bk/phase1bk-sr-100K`, 60), BASE-TLS on Dow (`phase1bk/phase1bk-sr-Dow`, 10); HC-TLS (`phase1bl/phase1bl-sr`, 60), HC-TLS-100K (`phase1bl/phase1bl-sr-100K`, 60), HC-TLS on Dow (`phase1bl/phase1bl-sr-Dow`, 10) |
+| `phase1bm-b` (round18b) | the same 130 BASE-TLS summaries of round 16; HC-TLS-PEN (`phase1bm/phase1bm-sr`, 60), HC-TLS-PEN-100K (`phase1bm/phase1bm-sr-100K`, 60), HC-TLS-PEN on Dow (`phase1bm/phase1bm-sr-Dow`, 10) |
+
+A summary must exist and be a JSON object with that task, arm and seed; the status of a run does
+not matter (a failed partner counts as infinitely bad in the report). When a summary is missing,
+the step is skipped as in round 17: the state, `events.jsonl` (`step_skip`), `run.log` (`SKIP
+phase1bm: N of M ... summaries missing under ...`) and `round-summary.md` give the reason, and
+the round goes on. After the missing results are in place, run the plans again, one at a time
+and without the chain:
+
+    RETRY_FAILED=1 bash tools/server/start.sh --plan round18 --force
+
+and, when it is DONE:
+
+    RETRY_FAILED=1 bash tools/server/start.sh --plan round18b --force
+
+**S0 and the Boolean manifests:** this round changes no file in `pymoses`, `benchmarks` or
+`pyproject.toml`, so the 14 Boolean manifests keep the code commit `1f01c3a` and the 4 pin tests
+pass. If these files change before the push, set the `commit` of the 14 files to the new code
+commit (as in round 17).
+
+**Budget.** Each run gets 20,000 or 100,000 evaluations (`-m N`) and no `--max-time`. The wall
+cap per run is only a guard against a hung process: 36,000 s for the 20,000 lists and 72,000 s
+for the 100,000 lists of both parts. A run that reaches its cap ends with status "timeout" and
+counts as infinitely bad.
+
+**Arms** (three manifests in each config set):
+
+| Part | Arm | Budget | Flags | Manifest |
+|---|---|---|---|---|
+| A | HC-TLS-PEN | 20,000 | `-a hc-capped --knob-probe-baseline reduced --linear-scaling terms --const-opt none --gomea-accept-complexity-ratio 0.125` | `phase1bm/sr.json` (6 datasets), `phase1bm/sr-Dow.json` (Dow) |
+| A | HC-TLS-PEN-100K | 100,000 | as HC-TLS-PEN | `phase1bm/sr-100K.json` (6 datasets) |
+| B | BASE-TLS-ALL | 20,000 | the round 16 BASE-TLS argv (`configs/gomea/phase1bk/sr.json`) with `--gomea-deme-store all` in place of `--gomea-deme-store accepted`; `--gomea-trace 1` kept | `phase1bm-b/sr.json`, `phase1bm-b/sr-Dow.json` |
+| B | BASE-TLS-ALL-100K | 100,000 | as BASE-TLS-ALL | `phase1bm-b/sr-100K.json` |
+
+* HC-TLS-PEN has no deme cap (no `--gomea-max-evals-per-deme`, no `--gomea-deme-share`; the
+  user's rule for HC). `-a hc-capped` with no cap and no penalty gives the same output as `-a hc`
+  (`tests/gomea/test_hc_tls_pen.py`). With `--gomea-accept-complexity-ratio 0.125`, HC moves
+  only when raw - complexity / 0.125 improves; MOSES's merge and exemplar choice do not change.
+* No arm runs on Dow at 100,000. 260 runs: 70 for each 20,000 arm, 60 for each 100,000 arm.
+* Part A manifests have `"hc_anytime"` true. Since this round the runner accepts it for a pyMoses
+  `-a hc-capped` arm too (one deme per expansion, as for `-a hc`): each summary gets `demes`,
+  `anytime`, `anytime_source` "hc-demes" and `anytime_check`, and the bundle has
+  `hc_progress.jsonl` (one line per deme). HC-TLS-PEN gets no `--gomea-log`.
+* Part B manifests have `"anytime"` true (the GOMEA trace of round 16). BASE-TLS-ALL gets
+  `--gomea-log RUN_DIR/events.jsonl`; the bundle has `events.jsonl`.
+* All manifests have `"clip_test_nmse"` and `"plain_nmse"` true. Each manifest has a result
+  directory of its own: `phase1bm/phase1bm-sr/`, `phase1bm/phase1bm-sr-100K/`,
+  `phase1bm/phase1bm-sr-Dow/`, and the same three under `phase1bm-b/` (`phase1bm-b-sr` and so
+  on).
+
+**Reports** (a failed run counts as infinitely bad; paired Wilcoxon on log(A / B), Holm in each
+family, alpha = 0.025, and the 10 % band; size is the node count plus `n_terms`; every family with
+verdicts uses the 6 datasets without Dow, 60 pairs):
+
+* The spec key `"partners"` takes a list of partner arms since this round
+  (`tools/gomea/partner_report.py`). Part A: HC-TLS-PEN to [BASE-TLS, HC-TLS], HC-TLS-PEN-100K to
+  [BASE-TLS-100K, HC-TLS-100K]. Part B: BASE-TLS-ALL to [BASE-TLS, HC-TLS-PEN],
+  BASE-TLS-ALL-100K to [BASE-TLS-100K, HC-TLS-PEN-100K]. The report loads only these partner
+  runs. `partners.csv` has one row for each own run and partner arm, and `partners.json` the
+  counts and the missing partners. A missing partner is not paired; the report warns and goes on.
+* **Part A** (`configs/gomea/phase1bm/spec.json`):
+  * **P**, primary (4): BASE-TLS vs HC-TLS-PEN on test NMSE at 20,000 and at 100,000; the same
+    on program size.
+  * **S**, secondary (10): HC-TLS-PEN vs HC-TLS on test NMSE, size and CPU at both budgets;
+    BASE-TLS vs HC-TLS-PEN on training NMSE and CPU at both budgets.
+  * **D**, descriptive (24): the 4 primary contrasts on each of the 6 datasets. **DD**,
+    descriptive (2): Dow at 20,000, BASE-TLS vs HC-TLS-PEN and HC-TLS-PEN vs HC-TLS.
+* **Part B** (`configs/gomea/phase1bm-b/spec.json`):
+  * **BP**, primary (6): BASE-TLS-ALL vs BASE-TLS on test NMSE, size and CPU at 20,000 and at
+    100,000.
+  * **BS**, secondary (8): HC-TLS-PEN vs BASE-TLS-ALL on test NMSE, size and CPU at both budgets;
+    BASE-TLS-ALL vs BASE-TLS on training NMSE at both budgets.
+  * **BD**, descriptive (36): the 6 primary contrasts on each of the 6 datasets. **BDD**,
+    descriptive (2): Dow at 20,000, BASE-TLS-ALL vs BASE-TLS and HC-TLS-PEN vs BASE-TLS-ALL.
+* Both reports: `anytime_ratios.csv` (each arm to BASE-TLS of the same budget; the rows "pooled"
+  pool the 6 datasets), `demes.csv`, `runs.csv` (the per-term fit in `n_terms` and `fallback`),
+  `nmse_above_100.csv`; `aggregate.csv` has the train-test gap.
+
+**Memory and workers** (cgroup 65,536 MB, 12 CPUs, reserve 6,553 MB):
+
+| Manifest | `mem_limit_mb` | W on the server |
+|---|---|---|
+| `phase1bm/sr.json` (HC-TLS-PEN at 20,000) | 4,096 | min(11, 14) = 11 |
+| `phase1bm/sr-100K.json` (HC-TLS-PEN-100K) | 6,553 | floor(58,983 / 6,553) = 9 |
+| `phase1bm/sr-Dow.json` (HC-TLS-PEN on Dow) | 8,192 | floor(58,983 / 8,192) = 7 |
+| `phase1bm-b/sr.json` (BASE-TLS-ALL at 20,000) | 5,120 | min(11, 11) = 11 |
+| `phase1bm-b/sr-100K.json` (BASE-TLS-ALL-100K) | 8,192 | 7 |
+| `phase1bm-b/sr-Dow.json` (BASE-TLS-ALL on Dow) | 8,192 | 7 |
+
+The `phase1bm` step has `per_run_mb` 4096 and `manifest_per_run_mb` `{"sr-Dow.json": 8192,
+"sr-100K.json": 6553}` (the limits of round 17). The `phase1bm-b` step has `per_run_mb` 5120 and
+`manifest_per_run_mb` `{"sr-100K.json": 8192, "sr-Dow.json": 8192}` (the BASE-TLS limits of round
+16; the store `all` keeps every trial in the deme, so the local pilot sets the final values).
+`phase_run.sh` runs `sr.json`, then `sr-100K.json` (Tow first), then `sr-Dow.json`. The limit is
+RLIMIT_AS (address space, not RSS).
+
+**Local pilot** (a gate, not a selection; run by hand before the push): `configs/gomea/
+phase1bm-pilot` (HC-TLS-PEN) and `configs/gomea/phase1bm-b-pilot` (BASE-TLS-ALL), Con and Yac at
+both budgets and Tow at 100,000, old split 1, with the limits of the phase manifests. Gate: every
+run ends ok, peak RSS at most 50 % of its limit, every run uses its full budget, the final model
+uses the per-term fit. Do not read the NMSE.
+
+**Local rehearsal only:** `tools/server/plan18-smoke.json` (`--plan smoke18`) runs a limited S0,
+then the partners in miniature, `smoke18-1bk` (`configs/gomea/server-smoke18-1bk`: BASE-TLS of
+round 16, old splits 1 and 2, 26 jobs) and `smoke18-1bl` (`configs/gomea/server-smoke18-1bl`:
+HC-TLS of round 17, 26 jobs), then `smoke18-1bm` (`configs/gomea/server-smoke18-1bm`: Part A in
+miniature, 1,000 and 2,000 evaluations, a wall cap of 300 s, 26 jobs). Then it chains to
+`plan18b-smoke.json` (`smoke18b`: `configs/gomea/server-smoke18-1bm-b`, Part B in miniature, 26
+jobs; it reads the partners of `smoke18-1bk` and `smoke18-1bm`). The smoke never uses splits
+81-90 and needs no results of rounds 16 and 17. The state is in `server-run18-smoke/` and
+`server-run18b-smoke/`. The smoke plans are for a local check before a push, not a server step.
