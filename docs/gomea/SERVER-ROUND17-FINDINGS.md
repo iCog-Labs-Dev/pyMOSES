@@ -228,3 +228,9 @@ six other data sets: TLS gives the gain, and HC-TLS needs larger programs.
 * **HC-TLS with a complexity penalty (the user, 2026-12-01):** "I would like us to set up the HC-TLS
   again with the penality included". The design is not written yet. The pre-registered proposals
   above (a larger budget; the standard budget) are not decided.
+* **BASE-TLS stays the default (the user, 2026-12-01):** "the accuracy of the two is close to being a
+  tie however the program size and the cpu time is much smaller for the BASE-TLS so I still think
+  that should be the default. We should ofcourse first check the penlity we used for it before
+  anything." So the final word waits for round 18 (HC-TLS with the same penalty,
+  `SERVER-ROUND18-PREREGISTRATION.md`). The user also declined new HC progress outputs (size, CPU,
+  or a record at each new best) for round 18: "I have what I needed".

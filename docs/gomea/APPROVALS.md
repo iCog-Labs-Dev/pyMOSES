@@ -856,3 +856,7 @@ user confirms it.
   * Both budgets: 20,000 and 100,000 (the user's choice of the agent's two options).
   * The build goes to a subagent in a separate clone; the main agent keeps the design, the review
     and the verification.
+* **BASE-TLS stays the default, pending round 18 (2026-12-01):** the user: "the accuracy of the two
+  is close to being a tie however the program size and the cpu time is much smaller for the BASE-TLS
+  so I still think that should be the default. We should ofcourse first check the penlity we used
+  for it before anything." No new HC progress outputs for round 18 ("I have what I needed").
