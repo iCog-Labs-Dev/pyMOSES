@@ -1,0 +1,174 @@
+diff --git i/src/Evolution/EvolutionRun.cpp w/src/Evolution/EvolutionRun.cpp
+index e7cff68..4f9d5ff 100644
+--- i/src/Evolution/EvolutionRun.cpp
++++ w/src/Evolution/EvolutionRun.cpp
+@@ -38,6 +38,20 @@ void EvolutionRun::Initialize() {
+         semantic_library->GenerateRandomLibrary(config->semback_library_max_height, config->semback_library_max_size, *fitness, config->functions, config->terminals, *tree_initializer, config->caching);
+ }
+ 
++void EvolutionRun::UpdateElitist() {
++    // Phase 1bn patch: the classic elitist update of DoGeneration (no batching), no evaluation
++    pop_fitnesses = fitness->GetPopulationFitness(population, false, config->caching);
++    Node * best = population[ index_min(pop_fitnesses) ];
++    double_t best_fit = best->cached_fitness;
++    if (best_fit < elitist_fit) {
++        elitist_fit = best_fit;
++        if (elitist)
++            elitist->ClearSubtree();
++        elitist = best->CloneSubtree();
++        elitist_size = best->GetSubtreeNodes(true).size();
++    }
++}
++
+ void EvolutionRun::DoGeneration() {
+ 
+     // create semantic library if needed
+diff --git i/src/Fitness/Fitness.cpp w/src/Fitness/Fitness.cpp
+index 752caaa..d0ac610 100644
+--- i/src/Fitness/Fitness.cpp
++++ w/src/Fitness/Fitness.cpp
+@@ -68,6 +68,12 @@ arma::vec Fitness::GetPopulationFitness(const std::vector<Node*>& population, bo
+     if (compute) {
+ #pragma omp parallel for schedule(static)
+         for (size_t i = 0; i < population.size(); i++) {
++            // Phase 1bn patch: no evaluation after the limit; +inf, so never an elitist
++            if (EvaluationLimitReached()) {
++                population[i]->cached_fitness = arma::datum::inf;
++                fitnesses[i] = arma::datum::inf;
++                continue;
++            }
+             fitnesses[i] = ComputeFitness(population[i], use_caching);
+         }
+     } else {
+diff --git i/src/GOMEA/GOMEAGenerationHandler.cpp w/src/GOMEA/GOMEAGenerationHandler.cpp
+index ed519fd..9ebc390 100644
+--- i/src/GOMEA/GOMEAGenerationHandler.cpp
++++ w/src/GOMEA/GOMEAGenerationHandler.cpp
+@@ -42,6 +42,9 @@ void GOMEAGenerationHandler::PerformGeneration(std::vector<Node*> & population)
+         vec fitnesses = fitness->GetPopulationFitness(population, false, conf->caching);
+         uvec fit_order = sort_index(fitnesses);
+         for (size_t i = 0; i < conf->gomea_replace_worst * population.size(); i++) {
++            // Phase 1bn patch: no replacement (and so no evaluation) after the limit
++            if (fitness->EvaluationLimitReached())
++                break;
+             population[ fit_order[ population.size() - 1 - i ] ]->ClearSubtree();
+             TreeInitShape tis = randu() < 0.5 ? TreeInitShape::TreeInitFULL : TreeInitShape::TreeInitGROW;
+             population[ fit_order[ population.size() - 1 - i ] ] = tree_initializer->InitializeRandomTree(tis, conf->initial_maximum_tree_height, conf->functions, conf->terminals);
+@@ -56,7 +59,8 @@ void GOMEAGenerationHandler::PerformGeneration(std::vector<Node*> & population)
+ #pragma omp parallel for schedule(static)
+     for (size_t i = 0; i < variator_limit; i++) {
+         // if batching, re-evaluate the parent w.r.t. current batch
+-        if (conf->batch_size > 0 && conf->batch_size < fitness->TrainX.n_rows) {
++        if (conf->batch_size > 0 && conf->batch_size < fitness->TrainX.n_rows
++                && !fitness->EvaluationLimitReached()) {  // Phase 1bn patch
+             fitness->ComputeFitness(population[i], conf->caching);
+         }
+         // generate offspring
+diff --git i/src/GOMEA/GOMVariator.cpp w/src/GOMEA/GOMVariator.cpp
+index 0ebf383..f577dc2 100644
+--- i/src/GOMEA/GOMVariator.cpp
++++ w/src/GOMEA/GOMVariator.cpp
+@@ -35,6 +35,9 @@ Node* GOMVariator::GOM(const Node& sol, const std::vector<Node*> & donors, const
+     vector<Node*> offspring_nodes = offspring->GetSubtreeNodes(false);
+     vector<Node*> donor_nodes;
+     for (size_t i = 0; i < FOS.size(); i++) {
++        // Phase 1bn patch: no new trial after the limit (checked before any change)
++        if (fit.EvaluationLimitReached())
++            break;
+         vector<size_t> F = FOS[permut_fos_indices[i]];
+         donor_nodes = donors[randu() * donors.size()]->GetSubtreeNodes(false);
+         bool meaningful_change = false;
+@@ -186,6 +189,9 @@ void GOMVariator::CoeffMutGOMStyle(Node * sol, size_t num_of_attempts, Fitness &
+     }
+ 
+     for(size_t j = 0; j < num_of_attempts; j++) {
++        // Phase 1bn patch: no new attempt after the limit (checked before any change)
++        if (fit.EvaluationLimitReached())
++            break;
+         SubtreeVariator::RandomCoefficientMutation(const_nodes, coeff_mut_prob, coeff_mut_strength, use_caching);
+         // check whether we actually need a fitness eval
+         // to do that, first check if at least one active const changed
+diff --git i/src/Include/GPGOMEA/Evolution/EvolutionRun.h w/src/Include/GPGOMEA/Evolution/EvolutionRun.h
+index 0329740..05e6be4 100644
+--- i/src/Include/GPGOMEA/Evolution/EvolutionRun.h
++++ w/src/Include/GPGOMEA/Evolution/EvolutionRun.h
+@@ -73,6 +73,9 @@ public:
+ 
+     void Initialize();
+     void DoGeneration();
++    // Phase 1bn patch: take the best evaluated solution of the population as the elitist if it
++    // is better (as at the end of DoGeneration), without a generation
++    void UpdateElitist();
+ 
+     std::vector<Node*> population;
+     ConfigurationOptions * config = NULL;
+diff --git i/src/Include/GPGOMEA/Fitness/Fitness.h w/src/Include/GPGOMEA/Fitness/Fitness.h
+index 54af2f3..b4e11ae 100644
+--- i/src/Include/GPGOMEA/Fitness/Fitness.h
++++ w/src/Include/GPGOMEA/Fitness/Fitness.h
+@@ -60,6 +60,15 @@ public:
+ 
+     size_t evaluations = 0;
+ 
++    // Phase 1bn patch (pyMoses): an exact evaluation limit for the search. 0 = no limit.
++    // IMSHandler::Start sets it from --evaluations; IMSHandler::Terminate sets it to 0 again,
++    // so the final report evaluates as before. The checks assume one thread (--parallel 1).
++    size_t evaluation_limit = 0;
++
++    bool EvaluationLimitReached() const {
++        return evaluation_limit > 0 && evaluations >= evaluation_limit;
++    }
++
+ private:
+ 
+ };
+diff --git i/src/RunHandling/IMSHandler.cpp w/src/RunHandling/IMSHandler.cpp
+index 32b409c..81b8f68 100644
+--- i/src/RunHandling/IMSHandler.cpp
++++ w/src/RunHandling/IMSHandler.cpp
+@@ -35,6 +35,9 @@ void IMSHandler::Start() {
+         }
+     }
+ 
++    // Phase 1bn patch: the exact evaluation limit of the search (0 = none)
++    st->fitness->evaluation_limit = st->config->max_evaluations > 0 ? st->config->max_evaluations : 0;
++
+     // begin timer
+     st->timer.tic();
+ 
+@@ -59,6 +62,10 @@ void IMSHandler::Start() {
+ 
+         for (int i = min_run_idx; i <= min(max_run_idx + 1, (int) max_num_runs - 1); i++) {
+ 
++            // Phase 1bn patch: no new run and no new generation after the limit
++            if (st->fitness->EvaluationLimitReached())
++                break;
++
+             // determine previous active run
+             int prev_run_idx = -1;
+             for (int j = i - 1; j >= min_run_idx; j--) {
+@@ -95,7 +102,12 @@ void IMSHandler::Start() {
+                 }
+ 
+                 // Perform generation
+-                runs[i]->DoGeneration();
++                // Phase 1bn patch: when the initialization used the last evaluations, no
++                // generation; the run's best evaluated solution can still be the elitist
++                if (st->fitness->EvaluationLimitReached())
++                    runs[i]->UpdateElitist();
++                else
++                    runs[i]->DoGeneration();
+ 
+                 // check if new fitness is better
+                 if (runs[i]->elitist_fit < elitist_per_run_fit[i]) {
+@@ -220,6 +232,10 @@ std::vector<Node*> IMSHandler::GetAllActivePopulations(bool copy_solutions) {
+ }
+ 
+ void IMSHandler::Terminate() {
++    // Phase 1bn patch: the final report evaluates as before (the "Train fit" line counts one
++    // evaluation, as before)
++    st->fitness->evaluation_limit = 0;
++
+     // Terminate
+     cout << " -=-=-=-=-=-= TERMINATED =-=-=-=-=-=- " << endl;
+ 
