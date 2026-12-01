@@ -860,3 +860,10 @@ user confirms it.
   is close to being a tie however the program size and the cpu time is much smaller for the BASE-TLS
   so I still think that should be the default. We should ofcourse first check the penlity we used
   for it before anything." No new HC progress outputs for round 18 ("I have what I needed").
+* **Phase 1bn approved (2026-12-01):** `PHASE1BN-PREREGISTRATION.md`, C++ GP-GOMEA vs C++ MOSES at
+  20,000 evaluations, local. The user: "Yes I approve. And check again for the memory liit I think
+  we can fit 4 or more."
+  * 20,000 only for now, and GP-GOMEA without linear scaling: the user's choices.
+  * Start population 64 for GP-GOMEA (the overshoot of its evaluation limit): the agent's
+    recommendation, approved with the plan.
+  * 6 runs at a time: 6.1 GB was free at the check.

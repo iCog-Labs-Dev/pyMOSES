@@ -1,0 +1,86 @@
+# Phase 1bn pre-registration: C++ GP-GOMEA vs C++ MOSES at 20,000 evaluations (local)
+
+**Status:** approved by the user on 2026-12-01 ("Yes I approve"). Written before any run of this
+phase. A local phase; the server runs round 18 at the same time.
+
+## Why
+
+Phase 1f part B compared C++ GP-GOMEA with classic C++ MOSES at equal wall time (1,000 s per
+run). GP-GOMEA was better on all 10 datasets. But in the same time it did 3.7–24 million
+evaluations per run, and MOSES did 24–187 thousand. So that test mixed speed with search
+quality. This phase compares the two tools at an equal number of evaluations.
+
+**Origin of each idea:**
+* Equal evaluations, 20,000 first: the user ("How about based on number of evaluation instead of
+  time alone?", "can we just do the 20K Comparison for now?").
+* No linear scaling in GP-GOMEA: the user ("we need to disable it for it so the comparison is
+  fair"). C++ MOSES has no linear scaling.
+* Start population 64 for GP-GOMEA: the agent. GP-GOMEA checks its evaluation limit only at the
+  end of a generation. At a 20,000 limit on split 1 of Air, Yac, Tow and Dow, the agent measured
+  25,363–35,898 evaluations with population 500 (the paper value), 22,385–28,562 with 128 and
+  20,390–21,687 with 64.
+* The same standardized target for both tools: the agent. Without linear scaling, GP-GOMEA must
+  fit the target's offset and scale with its own constants. MOSES trains on the target scaled to
+  mean 0 and sd 1 (part B). The rescale does not change the NMSE.
+* BASE-TLS of round 16 on the same plots: the agent, as a reference only.
+
+## Data
+
+* **Datasets:** Air, Con, EnC, EnH, Tow, Yac and Dow (the datasets of rounds 16–18).
+* **Splits:** 81–90, written by `tools/gomea/sr_datasets.py` from `data/gomea-sr`. They must be
+  identical to the splits of round 16 (checked against the server's `splits.json` values).
+* **Metric:** test NMSE = 100·MSE/var(y). Lower is better.
+
+## Arms
+
+| Arm | Tool | Setting |
+|---|---|---|
+| MOSES-CPP-20K | C++ MOSES | The part B setup (`configs/gomea/phase1f/partB-moses.json`), with `-m 20000`, no time limit and log level INFO (for the per-deme "Stats:" lines). The output is chosen on validation, as in part B. |
+| GPG-NOLS-20K | C++ GP-GOMEA | The part B setup (`configs/gomea/phase1f/partB-gpgomea.json`, IMS g = 4, height 4, ERC, functions + − × AQ) without `--linearscaling`, with `--popsize 64`, `--evaluations 20000`, `--generations -1` and no `--time`. The target is standardized as for MOSES. |
+| BASE-TLS | pyMoses GOMEA | Round 16 runs (`phase1bk-sr`, `phase1bk-sr-Dow`), 20,000 evaluations. No new runs. A reference only: it fits its own per-term least squares. |
+
+## Measures
+
+* **Primary:** test NMSE.
+* **Secondary:** train NMSE, actual evaluations, CPU seconds, peak memory, program size (each
+  tool's own node count; the representations differ, so the size is descriptive only).
+* **Progress curve:** the best training NMSE against evaluations. MOSES gives it per deme
+  ("Stats:" lines), GP-GOMEA per generation (`stats_generations.txt`), BASE-TLS from its anytime
+  records.
+
+## Tests and the verdict rule
+
+* Paired by split. Wilcoxon signed-rank test on the log ratio. The ratio is exp(median log
+  ratio).
+* **Verdict:** "better" or "worse" needs Holm p < 0.025 and a ratio at least 10 % from 1. Else
+  "tie".
+* **Family F1 (primary):** GPG-NOLS-20K vs MOSES-CPP-20K, test NMSE, per dataset (7 datasets, 10
+  pairs each). Holm over 7.
+* **Family F2:** pooled over the 6 datasets without Dow (60 pairs), test NMSE: GPG-NOLS-20K vs
+  MOSES-CPP-20K, BASE-TLS vs MOSES-CPP-20K, BASE-TLS vs GPG-NOLS-20K. Holm over 3.
+* **Descriptive:** all secondary measures, per dataset and pooled.
+
+## Known differences that remain
+
+* **Evaluations:** each tool counts one scored program as one evaluation. Both can go past the
+  limit; the report gives the actual count of each run.
+* **Functions:** MOSES has no analytic quotient; GP-GOMEA has no sin, exp or log (MOSES excludes
+  them too, as in part B).
+* **Size:** GP-GOMEA has a fixed template (height 4, at most 31 nodes); MOSES has no size cap.
+* **Constants:** MOSES constants are knobs; GP-GOMEA constants are ERCs.
+
+## Run
+
+* **Where:** this machine, at nice 19, 6 runs at a time (6.1 GB of memory was free on
+  2026-12-01; MOSES used at most 1.3 GB per run in part B, and GP-GOMEA used 24–34 MB at 20,000).
+* **Limits:** 4,096 MB per run (part B value), wall cap 7,200 s per run.
+* **Estimate:** MOSES about 7–10 CPU-h from the part B evaluation rates; GP-GOMEA under 5 min.
+  Wall time about 1.2–1.7 h.
+* **Gate:** the related tests pass and a smoke run (split 81 of Tow and Yac, both arms) gives
+  complete outputs. The smoke NMSE values are not read.
+
+## Outputs
+
+* Raw runs in `../gomea-results/phase1bn/`; the report tables in `docs/gomea/phase1bn-results/`.
+* A findings document after the run, and a new dashboard artifact.
+* **No adoption rule:** this phase decides no default.
