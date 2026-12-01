@@ -1,0 +1,15 @@
+{
+  "name": "phase1bn-moses",
+  "datasets_dir": "../gomea-results/phase1bn/datasets",
+  "datasets": ["Air", "Con", "EnC", "EnH", "Tow", "Yac", "Dow"],
+  "splits": [81, 82, 83, 84, 85, 86, 87, 88, 89, 90],
+  "wall_cap_s": 7200,
+  "mem_limit_mb": 4096,
+  "cpp_progress": true,
+  "arms": {
+    "MOSES-CPP-20K": {
+      "binary": "../OpenCog/Moses/build/moses/moses/main/moses",
+      "budget": {"evals": 20000}
+    }
+  }
+}

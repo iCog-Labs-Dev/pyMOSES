@@ -1,0 +1,26 @@
+{
+  "name": "phase1bn-gpgomea",
+  "datasets_dir": "../gomea-results/phase1bn/datasets",
+  "datasets": ["Air", "Con", "EnC", "EnH", "Tow", "Yac", "Dow"],
+  "splits": [81, 82, 83, 84, 85, 86, 87, 88, 89, 90],
+  "wall_cap_s": 7200,
+  "mem_limit_mb": 4096,
+  "arms": {
+    "GPG-NOLS-20K": {
+      "binary": "../gomea-results/phase1b/gpgomea-build/gpgomea",
+      "train": "trainval",
+      "standardize_target": true,
+      "progress": true,
+      "argv": [
+        "--functions", "+_-_*_aq",
+        "--erc",
+        "--gomea",
+        "--initmaxtreeheight", "4",
+        "--ims", "4_1",
+        "--popsize", "64",
+        "--evaluations", "20000",
+        "--generations", "-1"
+      ]
+    }
+  }
+}
