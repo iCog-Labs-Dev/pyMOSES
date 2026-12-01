@@ -2,7 +2,8 @@
 
 **Status:** approved by the user on 2026-11-26: "Approved, leave out Dow at 100K"
 (`APPROVALS.md`). Implemented and merged; the local pilot passed its gate, and the user decided the
-pilot values on 2026-11-28 (amendment A3); not run on the server yet. The user asked for this
+pilot values on 2026-11-28 (amendment A3); ran on the server from 2026-11-28 to 2026-11-30
+(findings: `SERVER-ROUND17-FINDINGS.md`). The user asked for this
 round and for this text: "HC-LM, and write the pre-registration now" (2026-11-26). The agent wrote the details below; the user
 approved them as a whole.
 

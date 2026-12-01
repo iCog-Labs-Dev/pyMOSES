@@ -843,3 +843,9 @@ user confirms it.
   * R4, R6–R13, R15: fix all (text, traceability, lint). Origin: the reviewer (agent).
   * Done in the clone `pyMoses-r17f`: `152ecdc` (R1, R2, R12), `80a307a` (R14) and the docs commit
     (A3, SERVER-RUN, BACKLOG, ROADMAP, this entry). The smoke on the head follows (R3).
+* **Round 17 findings (2026-12-01):** the user brought back the two bundles and said "yes write the
+  findings doc" (`SERVER-ROUND17-FINDINGS.md`). Primary 1 "A1 gains more" (0.872), primary 2
+  "A better" (0.793), primary 3 and 4 "tie" (1.083 and 0.988). The pre-registered proposals (a
+  larger budget; the standard budget) are not decided.
+  * The user's next request: "I would like us to set up the HC-TLS again with the penality
+    included". The design follows; it is not written yet.
