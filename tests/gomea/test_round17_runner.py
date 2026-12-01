@@ -4,7 +4,8 @@
 * ``hc_anytime_records``: the ``demes``, ``anytime`` and ``anytime_check`` records from the lines
   of the expansion hook (``hc_progress.py``), by hand; the check of the rule of the HC "end"
   events (``budget - max_evals + ledger.requests``) against the lines.
-* ``_wants_hc_anytime`` and ``expand``: the key is opt-in, for pyMoses ``-a hc`` arms only.
+* ``_wants_hc_anytime`` and ``expand``: the key is opt-in, for pyMoses ``-a hc`` arms only
+  (server round 18: also ``-a hc-capped``; ``test_round18_runner.py``).
 * ``_run_one`` with a fake pyMoses: the boot installs the hook only with the key, and the
   summary gets the fields from the lines.
 * Byte identity against 88a5e02 (the commit before this change, from git): a GOMEA arm (with
@@ -141,9 +142,11 @@ def test_wants_hc_anytime(change):
     assert runner._wants_hc_anytime(base) and runner._wants_hc_anytime({**base, **change})
 
 
+# Server round 18 (SERVER-ROUND18-PREREGISTRATION.md, "Implementation"): the key also accepts a
+# pyMoses -a hc-capped arm (HC-TLS-PEN), so {"argv": ["-a", "hc-capped"]} is no longer a case of
+# this list; test_round18_runner.py tests it.
 @pytest.mark.parametrize("change", [
     {"argv": ["-a", "gomea", "--linear-scaling", "terms"]},
-    {"argv": ["-a", "hc-capped"]},
     {"argv": ["-a", "hc", "-a", "gomea"]},  # the last -a counts, as in argparse
     {"budget": {"time_s": 10}},
     {"seed_spec": {"binary": "x"}},

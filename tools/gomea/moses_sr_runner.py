@@ -198,7 +198,8 @@ arm with an evaluation budget and no `seed` block also gets `demes`, `anytime`,
 `anytime_source` ("hc-demes") and `anytime_check`: the best-so-far training NMSE at deme
 resolution. Without the key (or with false) the command line and the summary do not change.
 `expand` refuses a value that is not true or false, and refuses the key when an arm with a
-binary is not a pyMoses `-a hc` arm.
+binary is not a pyMoses `-a hc` arm. Server round 18 (`SERVER-ROUND18-PREREGISTRATION.md`):
+a pyMoses `-a hc-capped` arm gets the same fields, by the same rule (see below).
 
 * The source (`hc_progress.py`): the runner installs a hook of `local_moses.expansion_hooks` in
   the MOSES process. After each expansion (one deme for `-a hc`) it writes one line to
@@ -208,6 +209,12 @@ binary is not a pyMoses `-a hc` arm.
   the runner keeps `-l WARN`. `-a hc` without `--const-opt` writes no GOMEA log, so this is the
   only source for HC-TLS; HC-LM uses it too, so the two HC arms have the same rule. The hook
   only reads, so the search and stdout do not change (`tests/gomea/test_hc_progress.py`).
+* Server round 18 (HC-TLS-PEN): `-a hc-capped` (`pymoses/gomea/capped_hc.py`) is the hill
+  climber of `-a hc` with an optional deme cap and an optional complexity penalty in its step
+  choice. It also runs one deme per expansion, so the hook and the fields have the same rule.
+  With no cap and no penalty it gives the output of `-a hc` (`tests/gomea/test_hc_tls_pen.py`).
+  The runner gives it no GOMEA log (`events_argv` does not select it), so the hook is its only
+  source, as for HC-TLS. The rule of `-a hc` does not change.
 * A write error of the hook (the RV16 review, F8) does not stop the run: the hook catches the
   `OSError`, writes no more lines, and writes one line to stderr that starts with
   `hc_progress.ERROR_PREFIX`. Only then the summary gets the key `hc_progress_error` (that
@@ -1298,12 +1305,17 @@ def _wants_anytime(job: dict) -> bool:
 HC_ANYTIME_SOURCE = "hc-demes"
 
 
+# server round 18: `-a hc-capped` (HC-TLS-PEN) also runs one deme per expansion
+HC_ANYTIME_ALGOS = ("hc", "hc-capped")
+
+
 def _wants_hc_anytime(job: dict) -> bool:
     """Server round 17: whether a job gets the expansion hook of `hc_progress.py` and the fields
     `demes`, `anytime`, `anytime_source` and `anytime_check` from it (the manifest key
-    "hc_anytime", a pyMoses `-a hc` arm, an evaluation budget, no seed block)."""
+    "hc_anytime", a pyMoses `-a hc` arm, an evaluation budget, no seed block). Server round 18:
+    a pyMoses `-a hc-capped` arm too (`HC_ANYTIME_ALGOS`)."""
     return (bool(job.get("hc_anytime")) and _is_pymoses(job["binary"])
-            and _opt_algo(job["argv"]) == "hc"
+            and _opt_algo(job["argv"]) in HC_ANYTIME_ALGOS
             and "evals" in job["budget"] and not job.get("seed_spec"))
 
 
@@ -1555,15 +1567,15 @@ def expand(manifest: dict, out_root: Path, repo: Path) -> list[dict]:
         raise ValueError(f"hc_anytime must be true or false, got {hc_anytime!r}")
     if hc_anytime:
         # the expansion hook needs pyMoses, and its rule is the rule of -a hc (one deme per
-        # expansion)
+        # expansion); server round 18: -a hc-capped also runs one deme per expansion
         for arm, a in manifest["arms"].items():
             if "linear" in a or "standalone" in a:
                 continue
             algo = _opt_algo(a.get("argv", []))
-            if algo != "hc" or not _is_pymoses(a.get("binary", "")):
+            if algo not in HC_ANYTIME_ALGOS or not _is_pymoses(a.get("binary", "")):
                 raise ValueError(
-                    f"arm {arm}: the manifest key hc_anytime needs a pyMoses -a hc arm, got "
-                    f"-a {algo} with the binary {a.get('binary')!r}")
+                    f"arm {arm}: the manifest key hc_anytime needs a pyMoses -a hc arm (or -a "
+                    f"hc-capped), got -a {algo} with the binary {a.get('binary')!r}")
     jobs = []
     for ds in manifest["datasets"]:
         for arm, a in manifest["arms"].items():

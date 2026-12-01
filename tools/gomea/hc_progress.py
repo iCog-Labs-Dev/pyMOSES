@@ -2,7 +2,8 @@
 descriptive): the best-so-far training error of an HC run at deme resolution.
 
 `install(path)` adds a hook to pyMoses's `local_moses.expansion_hooks` (pyMoses only). After
-each expansion (one deme for `-a hc`) the hook appends one JSON line to `path`:
+each expansion (one deme for `-a hc` and `-a hc-capped`) the hook appends one JSON line to
+`path`:
 
 * `expansion`: `stats.n_expansions`, the number of expansions so far;
 * `n_evals`: `stats.n_evals`, the run's evaluations so far (MOSES's own count, which also
@@ -47,7 +48,8 @@ RV16 review G1) does not use these records or the deme count of such a run, and 
 
 `moses_sr_runner.py` installs it for a pyMoses `-a hc` job of a manifest with
 `"hc_anytime": true` and turns the lines into the summary fields `demes`, `anytime`,
-`anytime_source` ("hc-demes") and `anytime_check` (`hc_anytime_records`).
+`anytime_source` ("hc-demes") and `anytime_check` (`hc_anytime_records`). Server round 18: also
+for a pyMoses `-a hc-capped` job (HC-TLS-PEN), which also runs one deme per expansion.
 """
 
 from __future__ import annotations

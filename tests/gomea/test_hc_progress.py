@@ -3,7 +3,8 @@ expansion hook of ``tools/gomea/hc_progress.py`` on real pyMoses ``-a hc`` runs.
 
 * The hook does not change the search: with and without the hook, the MOSES stdout is the same
   (HC-TLS: ``--linear-scaling terms --const-opt none``; HC-LM: ``--linear-scaling 1 --const-opt
-  lm --const-opt-guard val``).
+  lm --const-opt-guard val``; server round 18, HC-TLS-PEN: the HC-TLS flags with ``-a
+  hc-capped`` and ``--gomea-accept-complexity-ratio 0.125``).
 * The hook writes the values of the "Stats:" rows of the MOSES log: with ``-l INFO``, each line
   has the ``n_evals`` and (to the 6 digits of the row) the best score of the row of its
   expansion.
@@ -44,7 +45,10 @@ HC_TLS = ["-a", "hc", "--knob-probe-baseline", "reduced", "--linear-scaling", "t
           "--const-opt", "none"]
 HC_LM = ["-a", "hc", "--knob-probe-baseline", "reduced", "--linear-scaling", "1",
          "--const-opt", "lm", "--const-opt-guard", "val", "--const-opt-val", str(TRAIN)]
-ARMS = {"HC-TLS": HC_TLS, "HC-LM": HC_LM}
+# server round 18: HC-TLS-PEN (-a hc-capped, no deme cap, the complexity penalty of BASE-TLS)
+HC_TLS_PEN = ["-a", "hc-capped", "--knob-probe-baseline", "reduced", "--linear-scaling", "terms",
+              "--const-opt", "none", "--gomea-accept-complexity-ratio", "0.125"]
+ARMS = {"HC-TLS": HC_TLS, "HC-LM": HC_LM, "HC-TLS-PEN": HC_TLS_PEN}
 NEW = {"demes", "anytime", "anytime_source", "anytime_check"}
 VOLATILE = ("argv", "wall_s", "cpu_s", "ru_maxrss_kb")
 
