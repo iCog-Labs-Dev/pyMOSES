@@ -6,6 +6,7 @@
   "wall_cap_s": 7200,
   "mem_limit_mb": 4096,
   "cpp_progress": true,
+  "select_raw": true,
   "arms": {
     "MOSES-CPP-20K": {
       "binary": "../OpenCog/Moses/build/moses/moses/main/moses",

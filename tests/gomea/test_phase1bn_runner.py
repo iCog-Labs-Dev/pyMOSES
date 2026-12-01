@@ -6,6 +6,8 @@ GP-GOMEA at 20,000 evaluations.
 * ``gpgomea_sr_runner.py``, the arm keys ``"standardize_target"`` and ``"progress"`` and the
   manifest key ``mem_limit_mb``: the standardized files, the NMSE invariance (an affine map of
   the target does not change an NMSE), ``progress.csv`` and its end check.
+* Amendment A1, ``"select_raw"``: the selection and the values without the a + b*f fit (a case
+  where the two rules select different candidates), and the fitted values as secondary values.
 * Byte identity against 417a968 (the commit before this change, from git): without the new
   keys, both runners give the same command line, candidates and summary.
 
@@ -58,8 +60,18 @@ def f32(v):
     return struct.unpack("f", struct.pack("f", v))[0]
 def score(fn):
     return f32(sum(-f32((fn(x) - y) ** 2) for x, y in data))
-fns = {{"+($1 $2)": lambda x: x[0] + x[1], "$1": lambda x: x[0], "*(0.5 $2)": lambda x: 0.5 * x[1]}}
-scored = sorted(((score(fns[p]), p) for p in progs), reverse=True)
+def fn(prog):
+    """The programs of the tests: $j, +($i $j) and *(k $j)."""
+    import re
+    m = re.fullmatch(r"\$(\d+)", prog)
+    if m:
+        return lambda x: x[int(m.group(1)) - 1]
+    m = re.fullmatch(r"\+\(\$(\d+) \$(\d+)\)", prog)
+    if m:
+        return lambda x: x[int(m.group(1)) - 1] + x[int(m.group(2)) - 1]
+    m = re.fullmatch(r"\*\(([-0-9.e]+) \$(\d+)\)", prog)
+    return lambda x: float(m.group(1)) * x[int(m.group(2)) - 1]
+scored = sorted(((score(fn(p)), p) for p in progs), reverse=True)
 m = int(opt["-m"])
 log = ['[2026-12-01 13:20:56:301] [INFO] moses version "3"."7"."0"',
        "[2026-12-01 13:20:56:301] [WARN] WARNING: This version of MOSES does NOT have MPI support!"]
@@ -103,13 +115,33 @@ def fake_cpp_moses(work: Path, programs=None) -> Path:
     return p
 
 
-def cpp_job(work: Path, **kw) -> dict:
+def cpp_job(work: Path, programs=None, split_dir=None, **kw) -> dict:
     return {
         "run_id": "T__MOSES-CPP-20K__s1", "task": "T", "arm": "MOSES-CPP-20K", "seed": 1,
-        "binary": str(fake_cpp_moses(work)), "argv": [], "budget": {"evals": 2000},
-        "seed_spec": None, "split_dir": str(splits(work / "splits" / "s1")),
+        "binary": str(fake_cpp_moses(work, programs)), "argv": [], "budget": {"evals": 2000},
+        "seed_spec": None,
+        "split_dir": str(split_dir or splits(work / "splits" / "s1")),
         "wall_cap_s": 60, "mem_limit_mb": None, "run_dir": str(work / "run"), **kw,
     }  # fmt: skip
+
+
+def lin_split(dst: Path, n: int = 40) -> Path:
+    """A made-up split (train, val, test as `.csv`): y = 500 + 37 x1 + noise; x2 is noise."""
+    rng = random.Random(11)
+    rows = [[rng.uniform(-3, 3), rng.uniform(0, 2)] for _ in range(n)]
+    rows = [[a, b, 500.0 + 37.0 * a + rng.gauss(0, 9.0)] for a, b in rows]
+    q = n // 4
+    parts = {"train": rows[: n - 2 * q], "val": rows[n - 2 * q: n - q], "test": rows[n - q:]}
+    dst.mkdir(parents=True)
+    for name, rs in parts.items():
+        (dst / f"{name}.csv").write_text("x1,x2,y\n" + "".join(
+            ",".join(map(repr, r)) + "\n" for r in rs))
+    return dst
+
+
+# Raw: *(100 $1) is far off the scale of y' (bad); *(0.001 $2) is about 0 = the mean (NMSE about
+# 100). With the a + b*f fit, *(100 $1) is the linear model (good) and *(0.001 $2) is noise.
+SELECT = ["*(100 $1)", "*(0.001 $2)"]
 
 
 # ---- the "Stats:" rows
@@ -234,6 +266,65 @@ def test_expand_carries_the_key_and_refuses_a_wrong_one(tmp_path):
     with pytest.raises(ValueError, match="cpp_progress needs a C\\+\\+ MOSES binary"):
         msr.expand(_manifest({"A": cpp, "B": {**cpp, "binary": ".venv/bin/moses"}},
                              cpp_progress=True), tmp_path, REPO)
+    # amendment A1: select_raw
+    jobs = msr.expand(_manifest({"A": cpp}, select_raw=True), tmp_path, REPO)
+    assert [j.get("select_raw") for j in jobs] == [True, True]
+    with pytest.raises(ValueError, match="select_raw must be true or false"):
+        msr.expand(_manifest({"A": cpp}, select_raw=1), tmp_path, REPO)
+    with pytest.raises(ValueError, match="select_raw needs a C\\+\\+ MOSES binary"):
+        msr.expand(_manifest({"B": {**cpp, "binary": ".venv/bin/moses"}}, select_raw=True),
+                   tmp_path, REPO)
+
+
+def _independent_scores(split: Path, mean: float, sd: float, program: str) -> dict:
+    """The raw and the fitted NMSE of `program`, computed here from the original rows: the
+    program predicts y' = 10 (y - mean) / sd, so its prediction of y is mean + sd * p / 10."""
+    tabs = {k: sr_eval.read_table(str(split / f"{k}.csv")) for k in ("train", "val", "test")}
+    tr = tabs["train"]
+    out = {}
+    for k, t in tabs.items():
+        back = [mean + sd * v / 10.0
+                for v in sr_eval.predict(program, t.X, t.labels, tr.bool_cols)]
+        out[f"raw_{k}"] = sr_eval.nmse(t.y, back)
+        lo, hi = sr_eval.clip_range(tr.y)
+        out[f"raw_{k}_clipped"] = sr_eval.nmse_clipped(t.y, back, lo, hi)
+        out[f"fit_{k}"] = sr_eval.evaluate(program, tr, t)["test"]["nmse_scaled"]
+    return out
+
+
+def test_select_raw_selects_on_the_program_own_output(tmp_path):
+    split = lin_split(tmp_path / "split")
+    j = cpp_job(tmp_path / "a", programs=SELECT, split_dir=split, select_raw=True,
+                clip_test_nmse=True)
+    s = msr._run_one(j)
+    assert s["status"] == "ok" and s["selection"] == "raw"
+    ind = {p: _independent_scores(split, s["target_mean"], s["target_sd"], p) for p in SELECT}
+    raw_pick = min(SELECT, key=lambda p: ind[p]["raw_val"])
+    fit_pick = min(SELECT, key=lambda p: ind[p]["fit_val"])
+    assert (raw_pick, fit_pick) == ("*(0.001 $2)", "*(100 $1)")  # the two rules differ
+    assert s["final_program"] == raw_pick
+    for k in ("train", "val", "test"):
+        assert s[f"{k}_nmse"] == pytest.approx(ind[raw_pick][f"raw_{k}"], rel=1e-9)
+        assert s[f"fit_{k}_nmse"] == pytest.approx(ind[raw_pick][f"fit_{k}"], rel=1e-9)
+    assert s["test_nmse_clipped"] == pytest.approx(ind[raw_pick]["raw_test_clipped"], rel=1e-9)
+    f = s["fit_selection"]
+    assert f["program"] == fit_pick and f["same_as_raw"] is False
+    assert f["test_nmse"] == pytest.approx(ind[fit_pick]["fit_test"], rel=1e-9)
+    cands = json.loads((tmp_path / "a" / "run" / "candidates.json").read_text())
+    assert s["selected_index"] == [c["program"] for c in cands].index(raw_pick)
+    assert all({"fit_train_nmse", "fit_val_nmse", "fit_test_nmse",
+                "fit_test_nmse_clipped"} <= set(c) for c in cands)
+    # without the key: the part B rule (the a + b*f fit), as before
+    s = msr._run_one(cpp_job(tmp_path / "b", programs=SELECT, split_dir=split))
+    assert s["final_program"] == fit_pick
+    assert s["test_nmse"] == pytest.approx(ind[fit_pick]["fit_test"], rel=1e-9)
+    assert not {"selection", "fit_selection", "fit_test_nmse"} & set(s)
+
+
+def test_select_raw_with_cpp_progress(tmp_path):
+    s = msr._run_one(cpp_job(tmp_path, select_raw=True, cpp_progress=True))
+    assert s["progress_check"]["pass"] and s["raw_train_nmse"] == s["train_nmse"]
+    assert s["raw_test_nmse"] == pytest.approx(s["test_nmse"], rel=1e-12)
 
 
 def test_the_phase1bn_manifests():
@@ -244,7 +335,7 @@ def test_the_phase1bn_manifests():
         assert x["splits"] == list(range(81, 91))
         assert x["datasets_dir"] == "../gomea-results/phase1bn/datasets"
         assert x["mem_limit_mb"] == 4096 and x["wall_cap_s"] == 7200
-    assert m["cpp_progress"] is True
+    assert m["cpp_progress"] is True and m["select_raw"] is True
     assert m["arms"] == {"MOSES-CPP-20K": {
         "binary": "../OpenCog/Moses/build/moses/moses/main/moses", "budget": {"evals": 20000}}}
     part_b = json.loads((REPO / "configs/gomea/phase1f/partB-gpgomea.json").read_text())
@@ -257,7 +348,11 @@ def test_the_phase1bn_manifests():
     want[i:i + 2] = ["--evaluations", "20000"]
     assert arm["argv"] == want
     assert arm["train"] == "trainval" and arm["standardize_target"] and arm["progress"]
-    assert arm["binary"] == part_b["arms"]["GPG-IMS4"]["binary"]
+    # amendment A1: the patched binary with the exact evaluation limit, named by its SHA-256
+    # (docs/gomea/phase1bn-results/GPGOMEA-EVALLIMIT.md)
+    assert arm["binary"] == "../gomea-results/phase1bn/gpgomea-build/gpgomea"
+    assert arm["binary_sha256"] == (
+        "96d5c8cc572e0d235c0444c80352c11f477117bfe03d2759c15daf9015eb323d")
 
 
 # ---- _run_one with the fake C++ MOSES
@@ -337,15 +432,40 @@ def _text(s: dict, work: Path) -> str:
     return json.dumps(s, indent=2, sort_keys=True).replace(str(work), "W")
 
 
-def test_a_cpp_moses_run_without_the_key_is_byte_identical(tmp_path):
+@pytest.mark.parametrize("clip", [False, True])
+def test_a_cpp_moses_run_without_the_keys_is_byte_identical(tmp_path, clip):
     old = _old_tools(tmp_path)
-    jo, jn = cpp_job(tmp_path / "o"), cpp_job(tmp_path / "n")
+    kw = {"clip_test_nmse": True} if clip else {}
+    jo, jn = cpp_job(tmp_path / "o", **kw), cpp_job(tmp_path / "n", **kw)
     for j in (jo, jn):
         Path(j["run_dir"]).parent.mkdir(parents=True, exist_ok=True)
     so, sn = _run_in(old, "moses_sr_runner", jo), _run_in(TOOLS, "moses_sr_runner", jn)
     co, cn = (Path(j["run_dir"]) / "candidates.json" for j in (jo, jn))
     assert cn.read_bytes() == co.read_bytes()
     assert _text(sn, tmp_path / "n") == _text(so, tmp_path / "o")
+
+
+CPP_NEW = {"actual_evals", "progress_points", "progress_check", "raw_train_nmse", "raw_val_nmse",
+           "raw_test_nmse"}
+
+
+def test_cpp_progress_without_select_raw_keeps_the_part_b_values(tmp_path):
+    """With only "cpp_progress": the selection and every value of 417a968 do not change; only
+    the new fields are added (and the log level, in the command line)."""
+    old = _old_tools(tmp_path)
+    split = lin_split(tmp_path / "split")
+    jo = cpp_job(tmp_path / "o", programs=SELECT, split_dir=split)
+    jn = cpp_job(tmp_path / "n", programs=SELECT, split_dir=split, cpp_progress=True)
+    for j in (jo, jn):
+        Path(j["run_dir"]).parent.mkdir(parents=True, exist_ok=True)
+    so, sn = _run_in(old, "moses_sr_runner", jo), _run_in(TOOLS, "moses_sr_runner", jn)
+    assert set(sn) - set(so) == CPP_NEW
+    for k in so:
+        if k not in VOLATILE and k != "argv":
+            assert sn[k] == so[k], k
+    co = json.loads((Path(jo["run_dir"]) / "candidates.json").read_text())
+    cn = json.loads((Path(jn["run_dir"]) / "candidates.json").read_text())
+    assert [{k: v for k, v in c.items() if k != "raw_train_nmse"} for c in cn] == co
 
 
 # ---- the GP-GOMEA runner: a fake GP-GOMEA
@@ -546,6 +666,25 @@ def test_gpg_expand_and_the_memory_limit(tmp_path):
         with pytest.raises(ValueError, match="mem_limit_mb must be a positive integer"):
             gpg.expand({**gpg_manifest(tmp_path / f"d{mem}"), "mem_limit_mb": mem}, tmp_path,
                        REPO)
+
+
+def test_binary_sha256_is_checked_and_recorded(tmp_path):
+    m = gpg_manifest(tmp_path / "a")
+    b = m["arms"]["A"]["binary"]
+    sha = gpg.file_sha256(b)
+    m["arms"]["A"]["binary_sha256"] = sha
+    (job,) = gpg.expand(m, tmp_path / "out", REPO)
+    s = gpg._run_one(job)
+    assert s["status"] == "ok" and s["binary_sha256"] == sha
+    with pytest.raises(ValueError, match="has SHA-256"):
+        gpg.expand({**m, "arms": {"A": {**m["arms"]["A"], "binary_sha256": "0" * 64}}},
+                   tmp_path / "out2", REPO)
+    # a binary that changes after expand: no run
+    (job,) = gpg.expand(m, tmp_path / "out3", REPO)
+    Path(b).write_text(Path(b).read_text() + "\n# changed\n")
+    s = gpg._run_one(job)
+    assert s["status"] == "error" and "SHA-256" in s["error"]
+    assert not (Path(job["run_dir"]) / "stdout.txt").exists()
 
 
 def test_a_gpgomea_run_without_the_keys_is_byte_identical(tmp_path):

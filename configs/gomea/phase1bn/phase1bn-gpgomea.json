@@ -7,7 +7,8 @@
   "mem_limit_mb": 4096,
   "arms": {
     "GPG-NOLS-20K": {
-      "binary": "../gomea-results/phase1b/gpgomea-build/gpgomea",
+      "binary": "../gomea-results/phase1bn/gpgomea-build/gpgomea",
+      "binary_sha256": "96d5c8cc572e0d235c0444c80352c11f477117bfe03d2759c15daf9015eb323d",
       "train": "trainval",
       "standardize_target": true,
       "progress": true,

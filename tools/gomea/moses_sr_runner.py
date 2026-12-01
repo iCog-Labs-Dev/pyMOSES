@@ -32,6 +32,8 @@ A manifest (JSON) has these keys:
   other key.
 * optionally `"cpp_progress": true` (Phase 1bn): a C++ MOSES arm gets the log level INFO and the
   per-deme progress (see "Phase 1bn" below).
+* optionally `"select_raw": true` (Phase 1bn, amendment A1): a C++ MOSES arm selects and scores
+  without the a + b*f fit (see "Phase 1bn" below).
 
 **MOSES regression setup** (Phase 1f; see `PHASE1F-PREREGISTRATION.md`). MOSES scores a
 regression candidate by raw squared error (pyMoses: of the least-squares
@@ -274,6 +276,20 @@ same split and seed give the same stdout (checked on split 1 of Yac, `-m 3000`).
   (descriptive; the selection on validation and `train_nmse`, `val_nmse` and `test_nmse` do not
   change).
 * `actual_evals`: `n_evals` of the stdout (the last "Stats:" row when the stdout has none).
+* **Amendment A1, the manifest key `"select_raw": true`** (C++ MOSES arms; `expand` refuses a
+  value that is not true or false, and refuses the key when an arm with a binary is pyMoses).
+  Each candidate's `train_nmse`, `val_nmse` and `test_nmse` (and `test_nmse_clipped` with
+  `"clip_test_nmse": true`) are the values of the program's own output (`raw_scores`: `nmse_raw`
+  of `sr_eval.py` on the rows with the target scaled as `train_scaled.csv`; the clip range is
+  that of the scaled training target, the affine image of the range of the original target). The
+  runner selects the candidate with the lowest of these `val_nmse`, so the summary's
+  `train_nmse`, `val_nmse` and `test_nmse` (and `first_*`) are raw values. The values with the
+  a + b*f fit stay as secondary, descriptive values: `fit_train_nmse`, `fit_val_nmse` and
+  `fit_test_nmse` (and `fit_test_nmse_clipped`) of each candidate and of the reported candidate,
+  and `fit_selection`, the candidate that the part B rule selects (the lowest `fit_val_nmse`) with
+  its fitted values and `same_as_raw` (the two rules select the same candidate). The summary also
+  gets `selection` ("raw") and `selected_index`. Without the key the selection and the values are
+  those of part B (`nmse_scaled`), and the output does not change.
 * `progress_points` (the rows) and `progress_check` (`cpp_progress_check`). The check passes
   (`pass`) when all of these are true:
   * `log_evals_match_n_evals`: the last row has the `n_evals` of the stdout;
@@ -635,11 +651,24 @@ def _run_one(job: dict) -> dict:
             if guard:
                 clipped[-1] = _terms_guard(c, on_val, on_test, clipped[-1])
     cpp = bool(job.get("cpp_progress"))  # Phase 1bn: opt-in (manifest key)
+    select_raw = bool(job.get("select_raw"))  # Phase 1bn, amendment A1: opt-in (manifest key)
+    if cpp or select_raw:
+        scaled = cpp_scaled_tables(run_dir / "train_scaled.csv", val, test, mean, sd)
+    if select_raw:
+        # amendment A1: the program's own values become the values; the fitted ones are kept
+        for k, c in enumerate(scored):
+            raw = raw_scores(c["program"], scaled, clip)
+            for part in ("train", "val", "test"):
+                c[f"fit_{part}_nmse"] = c[f"{part}_nmse"]
+                c[f"{part}_nmse"] = raw[part]
+            if clip:
+                c["fit_test_nmse_clipped"] = clipped[k]
+                clipped[k] = raw["test_clipped"]
     if cpp:
         # the program's own output, no a + b*f fit (descriptive; the selection does not change)
-        scaled = cpp_scaled_tables(run_dir / "train_scaled.csv", val, test, mean, sd)
         for c in scored:
-            c["raw_train_nmse"] = _raw_nmse(c["program"], scaled, "train")
+            c["raw_train_nmse"] = (c["train_nmse"] if select_raw
+                                   else _raw_nmse(c["program"], scaled, "train"))
     (run_dir / "candidates.json").write_text(json.dumps(scored, indent=2))
     if status == "ok" and not scored:
         status, error = "error", "no candidate parsed"
@@ -677,6 +706,15 @@ def _run_one(job: dict) -> dict:
     if clip:
         # server round 13: the reported candidate's test NMSE with clipped predictions
         summary["test_nmse_clipped"] = clipped[i_best] if scored else None
+    if select_raw:
+        # amendment A1: the selection on raw values; the fitted values are secondary
+        summary["selection"] = "raw"
+        summary["selected_index"] = i_best
+        for part in ("train", "val", "test"):
+            summary[f"fit_{part}_nmse"] = best.get(f"fit_{part}_nmse")
+        if clip:
+            summary["fit_test_nmse_clipped"] = best.get("fit_test_nmse_clipped")
+        summary["fit_selection"] = fit_selection(scored, i_best, clip)
     if terms:
         # server round 12: the per-term refit of the reported program (round 13 TLS-G: with
         # the guard's choice `guard`)
@@ -1614,6 +1652,45 @@ def cpp_scaled_tables(train_scaled: Path, val, test, mean: float, sd: float) -> 
             "test": scale(test)}
 
 
+def raw_scores(program: str, scaled: dict, clip: bool = False) -> dict:
+    """Phase 1bn, amendment A1: the NMSE of the program's own output (no a + b*f fit) on the
+    rows "train", "val" and "test" of `scaled` (`sr_eval.nmse` with a = 0 and b = 1, which is
+    `nmse_raw`); with `clip` also "test_clipped" (the test predictions clipped to
+    `sr_eval.clip_range` of the scaled training target, as `sr_eval.nmse_clipped`). All values
+    are inf when the program cannot be scored."""
+    keys = ("train", "val", "test") + (("test_clipped",) if clip else ())
+    try:
+        tr = scaled["train"]
+        out = {}
+        for part in ("train", "val", "test"):
+            t = scaled[part]
+            if t.labels != tr.labels:
+                raise ValueError("train and test feature columns differ")
+            q = sr_eval.predict(program, t.X, t.labels, tr.bool_cols)
+            out[part] = sr_eval.nmse(t.y, q)
+            if part == "test" and clip:
+                lo, hi = sr_eval.clip_range(tr.y)
+                out["test_clipped"] = sr_eval.nmse_clipped(t.y, q, lo, hi)
+        return out
+    except Exception:  # one unscorable program must not stop the run's summary
+        return dict.fromkeys(keys, math.inf)
+
+
+def fit_selection(scored: list[dict], i_raw: int | None, clip: bool) -> dict | None:
+    """Phase 1bn, amendment A1: the candidate that the part B rule selects (the first with the
+    lowest `fit_val_nmse`), with its fitted values; None without candidates."""
+    if not scored:
+        return None
+    i = min(range(len(scored)), key=lambda k: scored[k]["fit_val_nmse"])
+    c = scored[i]
+    out = {"index": i, "program": c["program"], "train_nmse": c["fit_train_nmse"],
+           "val_nmse": c["fit_val_nmse"], "test_nmse": c["fit_test_nmse"],
+           "same_as_raw": i == i_raw}
+    if clip:
+        out["test_nmse_clipped"] = c.get("fit_test_nmse_clipped")
+    return out
+
+
 def _raw_nmse(program: str, scaled: dict, part: str) -> float:
     """Phase 1bn: `nmse_raw` of `sr_eval.py` (the program's own output, no a + b*f fit) on the
     rows `part` ("train", "val" or "test") of `scaled`; inf when the program cannot be scored."""
@@ -1820,16 +1897,20 @@ def expand(manifest: dict, out_root: Path, repo: Path) -> list[dict]:
                     f"arm {arm}: the manifest key hc_anytime needs a pyMoses -a hc arm (or -a "
                     f"hc-capped), got -a {algo} with the binary {a.get('binary')!r}")
     cpp_progress = manifest.get("cpp_progress", False)  # Phase 1bn (opt-in)
-    if not isinstance(cpp_progress, bool):
-        raise ValueError(f"cpp_progress must be true or false, got {cpp_progress!r}")
-    if cpp_progress:
-        # the "Stats:" rows and their score are those of the C++ MOSES log
+    select_raw = manifest.get("select_raw", False)  # Phase 1bn, amendment A1 (opt-in)
+    for key, val in (("cpp_progress", cpp_progress), ("select_raw", select_raw)):
+        if not isinstance(val, bool):
+            raise ValueError(f"{key} must be true or false, got {val!r}")
+        if not val:
+            continue
+        # cpp_progress: the "Stats:" rows and their score are those of the C++ MOSES log;
+        # select_raw: the output of a C++ MOSES program is the model (no linear scaling)
         for arm, a in manifest["arms"].items():
             if "linear" in a or "standalone" in a:
                 continue
             if _is_pymoses(a.get("binary", "")):
                 raise ValueError(
-                    f"arm {arm}: the manifest key cpp_progress needs a C++ MOSES binary, got "
+                    f"arm {arm}: the manifest key {key} needs a C++ MOSES binary, got "
                     f"the pyMoses binary {a.get('binary')!r}")
     jobs = []
     for ds in manifest["datasets"]:
@@ -1884,6 +1965,7 @@ def expand(manifest: dict, out_root: Path, repo: Path) -> list[dict]:
                         **({"anytime": True} if anytime else {}),
                         **({"hc_anytime": True} if hc_anytime else {}),
                         **({"cpp_progress": True} if cpp_progress else {}),
+                        **({"select_raw": True} if select_raw else {}),
                     }
                 )
     return jobs

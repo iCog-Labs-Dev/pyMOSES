@@ -33,6 +33,10 @@ before. `expand` refuses a value of an arm key that is not true or false.
 
 * Manifest key `mem_limit_mb` (optional): RLIMIT_AS of each GP-GOMEA process, as in
   `moses_sr_runner.py`.
+* Arm key `"binary_sha256": "<64 hex digits>"` (amendment A1; the patched binary with the exact
+  evaluation limit, `docs/gomea/phase1bn-results/GPGOMEA-EVALLIMIT.md`): `expand` refuses the
+  manifest when the binary has another SHA-256. Each run checks it again before it starts (a
+  mismatch gives status "error" and no run), and its summary gets `binary_sha256`.
 * Arm key `"standardize_target": true`: GP-GOMEA gets the target standardized exactly as the
   MOSES arm standardizes it (`moses_sr_runner._scale_train`): y' = 10 (y - mean) / sd, with the
   mean and the population sd of `train.csv` of the split (the MOSES training rows). The runner
@@ -65,6 +69,7 @@ before. `expand` refuses a value of an arm key that is not true or false.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import multiprocessing as mp
@@ -235,6 +240,15 @@ def gpgomea_progress_check(rows: list[dict], parsed: dict, var_train: float) -> 
     return check
 
 
+def file_sha256(path) -> str:
+    """Amendment A1: the SHA-256 of a file (the GP-GOMEA binary)."""
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
 def _run_one(job: dict) -> dict:
     run_dir = Path(job["run_dir"])
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -242,6 +256,17 @@ def _run_one(job: dict) -> dict:
     if summary_path.exists():
         return json.loads(summary_path.read_text())
     (run_dir / "config.json").write_text(json.dumps(job, indent=2))
+    if job.get("binary_sha256"):
+        # amendment A1: the binary must be the one that the manifest names
+        got = file_sha256(job["argv"][0])
+        if got != job["binary_sha256"]:
+            summary = {"run_id": job["run_id"], "task": job["task"], "arm": job["arm"],
+                       "seed": job["seed"], "argv": job["argv"], "status": "error",
+                       "error": f"binary SHA-256 {got} is not {job['binary_sha256']}",
+                       "binary_sha256": got, "train_nmse": None, "val_nmse": None,
+                       "test_nmse": None}
+            summary_path.write_text(json.dumps(summary, indent=2, sort_keys=True))
+            return summary
     std = standardize(job) if job.get("standardize_target") else None  # Phase 1bn (opt-in)
     mem = job.get("mem_limit_mb")  # Phase 1bn: only when the manifest has the key
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -293,6 +318,8 @@ def _run_one(job: dict) -> dict:
     }
     if std is not None:
         summary["target_standardization"] = std  # Phase 1bn
+    if job.get("binary_sha256"):
+        summary["binary_sha256"] = job["binary_sha256"]  # amendment A1 (checked above)
     if job.get("progress"):
         # Phase 1bn: the per-generation progress from stats_generations.txt and its check
         rows = progress_records(run_dir / "stats_generations.txt", var_train)
@@ -316,6 +343,13 @@ def expand(manifest: dict, out_root: Path, repo: Path) -> list[dict]:
         for k in ARM_FLAGS:
             if k in a and not isinstance(a[k], bool):
                 raise ValueError(f"arm {arm}: {k} must be true or false, got {a[k]!r}")
+        if "binary_sha256" in a:
+            # amendment A1: refuse the manifest before any run when the binary differs
+            b = a["binary"] if os.path.isabs(a["binary"]) else str(repo / a["binary"])
+            got = file_sha256(b) if os.path.isfile(b) else None
+            if got != a["binary_sha256"]:
+                raise ValueError(f"arm {arm}: the binary {b} has SHA-256 {got}, not "
+                                 f"{a['binary_sha256']!r}")
     mem = manifest.get("mem_limit_mb")
     if mem is not None and (isinstance(mem, bool) or not isinstance(mem, int) or mem <= 0):
         raise ValueError(f"mem_limit_mb must be a positive integer, got {mem!r}")
@@ -341,6 +375,8 @@ def expand(manifest: dict, out_root: Path, repo: Path) -> list[dict]:
                     extra["progress"] = True
                 if mem is not None:
                     extra["mem_limit_mb"] = mem
+                if "binary_sha256" in a:
+                    extra["binary_sha256"] = a["binary_sha256"]
                 argv = [str(Path(binary).resolve()), "--prob", "symbreg", "--train", str(train)]
                 argv += ["--test", str(test), "--seed", str(seed)]
                 argv += ["--parallel", "1", *a["argv"]]
