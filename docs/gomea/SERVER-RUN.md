@@ -1718,8 +1718,8 @@ push, not a server step.
 
 ## Round 18
 
-The eighteenth round (`SERVER-ROUND18-PREREGISTRATION.md`, with amendment A1) has two parts in
-two plans that chain. The plans are split by arm, not by splits:
+The eighteenth round (`SERVER-ROUND18-PREREGISTRATION.md`, with amendments A1 and A2) has two
+parts in two plans that chain. The plans are split by arm, not by splits:
 
 * **Part A, phase 1bm** (`tools/server/plan18.json`, `round18`): HC-TLS-PEN, the HC-TLS arm of
   round 17 with the complexity penalty of BASE-TLS in HC's step choice. Does HC-TLS still tie
@@ -1732,8 +1732,16 @@ two plans that chain. The plans are split by arm, not by splits:
   splits 81-90, 130 runs, the Part B report). It starts by itself when round18 ends. It has no
   S0. Its state is in `../gomea-results/server-run18b/`.
 
-The agent estimate before the local pilot is about 310 CPU-h and about 36 h for round18, and
-about 140-220 CPU-h and about 20-30 h for round18b (amendment A1). The pilot can change it.
+No pilot ran (amendment A2): the user stopped the local pilot after 2 of its 10 runs. No pilot
+ran for BASE-TLS-ALL, and only 2 small runs for HC-TLS-PEN, so no pilot gate applies. The server
+values come from a projection from rounds 16 and 17 (A2):
+
+* round18: HC-TLS-PEN = the round 17 HC-TLS CPU times 1.0-1.4 (central 1.2), about 310-434
+  CPU-h, **about 42 h (35-49 h)** with S0;
+* round18b: BASE-TLS-ALL = the round 16 BASE-TLS CPU times 1.0-1.6, about 138-221 CPU-h,
+  **about 20-31 h**;
+* the round: about 450-655 CPU-h, about 55-80 h in all.
+
 There is no Boolean phase.
 
 **The partners are on the server already.** The partner runs do not run again. The server has
@@ -1806,9 +1814,11 @@ pass. If these files change before the push, set the `commit` of the 14 files to
 commit (as in round 17).
 
 **Budget.** Each run gets 20,000 or 100,000 evaluations (`-m N`) and no `--max-time`. The wall
-cap per run is only a guard against a hung process: 36,000 s for the 20,000 lists and 72,000 s
-for the 100,000 lists of both parts. A run that reaches its cap ends with status "timeout" and
-counts as infinitely bad.
+cap per run is only a guard against a hung process: 36,000 s for the 20,000 lists and 86,400 s
+for the 100,000 lists of both parts (amendment A2; it was 72,000 s). Round 17's longest
+HC-TLS-100K run took 44,645 s; at the CPU ratio 1.40 of the 2 pilot runs that is about 62,500 s,
+and CPU noise on a shared machine reached 1.6 times. A run that reaches its cap ends with status
+"timeout" and counts as infinitely bad.
 
 **Arms** (three manifests in each config set):
 
@@ -1877,15 +1887,19 @@ verdicts uses the 6 datasets without Dow, 60 pairs):
 The `phase1bm` step has `per_run_mb` 4096 and `manifest_per_run_mb` `{"sr-Dow.json": 8192,
 "sr-100K.json": 6553}` (the limits of round 17). The `phase1bm-b` step has `per_run_mb` 5120 and
 `manifest_per_run_mb` `{"sr-100K.json": 8192, "sr-Dow.json": 8192}` (the BASE-TLS limits of round
-16; the store `all` keeps every trial in the deme, so the local pilot sets the final values).
+16). Amendment A2 keeps all the limits without a pilot. With `--gomea-deme-store accepted` every
+evaluation is still in the deme while the deme runs, so the peak inside a deme is the same for
+`all`; only MOSES's merge after the deme gets more candidates. The agent expects the BASE-TLS-ALL
+peaks near the round 16 peaks (1,379 MB at 20,000, 3,814 MB at 100,000, 551 MB on Dow) plus the
+larger merge: about 5 GB at most on Tow at 100,000, 61 % of 8,192 MB.
 `phase_run.sh` runs `sr.json`, then `sr-100K.json` (Tow first), then `sr-Dow.json`. The limit is
 RLIMIT_AS (address space, not RSS).
 
-**Local pilot** (a gate, not a selection; run by hand before the push): `configs/gomea/
-phase1bm-pilot` (HC-TLS-PEN) and `configs/gomea/phase1bm-b-pilot` (BASE-TLS-ALL), Con and Yac at
-both budgets and Tow at 100,000, old split 1, with the limits of the phase manifests. Gate: every
-run ends ok, peak RSS at most 50 % of its limit, every run uses its full budget, the final model
-uses the per-term fit. Do not read the NMSE.
+**No local pilot (amendment A2).** The pilot lists `configs/gomea/phase1bm-pilot` (HC-TLS-PEN)
+and `configs/gomea/phase1bm-b-pilot` (BASE-TLS-ALL) stay in the repository with the values of
+the build (wall cap 72,000 s at 100,000), but the pilot is not a step of the round. The user
+stopped it after 2 of its 10 runs (HC-TLS-PEN at 20,000 on Con and Yac, old split 1), and its
+gate does not apply. Do not run it on the server.
 
 **Local rehearsal only:** `tools/server/plan18-smoke.json` (`--plan smoke18`) runs a limited S0,
 then the partners in miniature, `smoke18-1bk` (`configs/gomea/server-smoke18-1bk`: BASE-TLS of

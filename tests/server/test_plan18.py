@@ -210,6 +210,8 @@ def test_budget_is_evaluations_with_no_time_limit(part):
         assert m["datasets_dir"] == "../gomea-results/phase1f/datasets"
         for a, s in m["arms"].items():
             assert s["budget"] == {"evals": ARMS_OF[part][a][1]}, (f, a)
+    # amendment A2: 86,400 s for the 100,000 list (it was 72,000 s)
+    assert WALL_OF[part] == {"sr.json": 36000, "sr-Dow.json": 36000, "sr-100K.json": 86400}
 
 
 @pytest.mark.parametrize("arm", list(design.ARMS) + list(design.ARMS_B))
@@ -402,7 +404,7 @@ def test_the_first_plan_is_s0_then_part_a(plan, name, state_dir, sid, prefix, th
         _memory_keys_match_the_manifests(pl, CONFIGS / "server-smoke18-1bl", MEM_A)
     else:
         assert [s["id"] for s in steps] == ["S0", sid]
-        assert "about 310 CPU-h, about 36 h" in p["description"]
+        assert "about 42 h (35-49 h)" in p["description"] and "86,400 s" in p["description"]
     a = steps[-1]
     assert a["phase"] == prefix and a["type"] == "phase" and "config_dir" not in a
     assert not a.get("pilot") and not a.get("set_commit_in")
@@ -766,14 +768,17 @@ def test_the_phases_run_with_their_own_workers_and_the_partner_requirements(tmp_
                                          ("phase1bm-b-pilot", "phase1bm-b")])
 def test_the_pilot_runs_the_arms_of_the_phase_on_old_split_1(pilot, full):
     """"Local pilot" and A1: Con and Yac at both budgets, Tow at 100,000, old split 1, with the
-    arm, flags, keys, limits and wall caps of the phase's own manifests (the gate: peak RSS at
-    most 50 % of the limit)."""
+    arm, flags, keys and limits of the phase's own manifests. A2 stopped the pilot after 2 of its
+    10 runs and changed the wall cap of the phase's 100,000 list to 86,400 s; the pilot lists keep
+    the wall caps of the build (72,000 s at 100,000)."""
     q = CONFIGS / pilot
     assert sorted(f.name for f in q.iterdir()) == ["spec.json", "sr-100K.json", "sr.json"]
     for n, ds in (("sr.json", ["Con", "Yac"]), ("sr-100K.json", ["Con", "Yac", "Tow"])):
         m, fm = load(q / n), load(CONFIGS / full / n)
         assert m["name"] == fm["name"].replace(full, pilot)
         assert m["datasets"] == ds and m["splits"] == [1]
-        assert {k: v for k, v in m.items() if k not in ("name", "datasets", "splits")} == {
-            k: v for k, v in fm.items() if k not in ("name", "datasets", "splits")}
+        skip = ("name", "datasets", "splits", "wall_cap_s")
+        assert {k: v for k, v in m.items() if k not in skip} == {
+            k: v for k, v in fm.items() if k not in skip}
+        assert m["wall_cap_s"] == design.PILOT_WALL_CAP_S[n]
     assert load(q / "spec.json")["metrics"] == dict.fromkeys(("Con", "Yac", "Tow"), "test_nmse")

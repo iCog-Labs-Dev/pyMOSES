@@ -21,7 +21,7 @@
     89,
     90
   ],
-  "wall_cap_s": 72000,
+  "wall_cap_s": 86400,
   "mem_limit_mb": 8192,
   "clip_test_nmse": true,
   "plain_nmse": true,

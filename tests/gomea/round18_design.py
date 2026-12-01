@@ -1,7 +1,7 @@
 """Server round 18 (phases 1bm and 1bm-b): the design of ``SERVER-ROUND18-PREREGISTRATION.md``
-("Arm", "Contrasts", "Rules", "Memory and time", amendment A1), for the tests of the configuration
-(``tests/server/test_plan18.py``), the runner (``test_round18_runner.py``) and the report
-(``test_round18_report.py``).
+("Arm", "Contrasts", "Rules", "Memory and time", amendments A1 and A2), for the tests of the
+configuration (``tests/server/test_plan18.py``), the runner (``test_round18_runner.py``) and the
+report (``test_round18_report.py``).
 
 **Part A (phase 1bm, plan18).** One arm, HC-TLS-PEN: the HC-TLS flags of round 17 with the
 complexity penalty of BASE-TLS in HC's step choice (``-a hc-capped`` with no deme cap and
@@ -42,9 +42,10 @@ ARMS = {
 # the two partner arms of each arm: BASE-TLS of round 16, then HC-TLS of round 17
 PARTNERS = {"HC-TLS-PEN": ["BASE-TLS", "HC-TLS"],
             "HC-TLS-PEN-100K": ["BASE-TLS-100K", "HC-TLS-100K"]}
-# "Memory and time": the limits, W and wall caps of round 17 (round17_design.MB, WALL_CAP_S)
+# "Memory and time": the limits and W of round 17 (round17_design.MB); the wall caps of round 17,
+# except 86,400 s for the 100,000 list (amendment A2; it was 72,000 s)
 MB = {"sr.json": 4096, "sr-Dow.json": 8192, "sr-100K.json": 6553}
-WALL_CAP_S = {"sr.json": 36000, "sr-Dow.json": 36000, "sr-100K.json": 72000}
+WALL_CAP_S = {"sr.json": 36000, "sr-Dow.json": 36000, "sr-100K.json": 86400}
 
 # ---- Part B: BASE-TLS-ALL (amendment A1)
 
@@ -63,10 +64,14 @@ ARMS_B = {
 # the two partner arms of each arm: BASE-TLS of round 16, then HC-TLS-PEN of Part A
 PARTNERS_B = {"BASE-TLS-ALL": ["BASE-TLS", "HC-TLS-PEN"],
               "BASE-TLS-ALL-100K": ["BASE-TLS-100K", "HC-TLS-PEN-100K"]}
-# A1 "Memory": the round 16 BASE-TLS lists (5,120 MB; 8,192 MB; Dow 8,192 MB) until the pilot
-# sets the final values; the wall caps of round 16 (36,000 s), 72,000 s for the 100,000 list
+# A1 "Memory": the round 16 BASE-TLS lists (5,120 MB; 8,192 MB; Dow 8,192 MB); A2 keeps them (no
+# pilot; a projection). The wall caps of round 16 (36,000 s), except 86,400 s for the 100,000
+# list (A2; it was 72,000 s)
 MB_B = {"sr.json": 5120, "sr-Dow.json": 8192, "sr-100K.json": 8192}
-WALL_CAP_S_B = {"sr.json": 36000, "sr-Dow.json": 36000, "sr-100K.json": 72000}
+WALL_CAP_S_B = {"sr.json": 36000, "sr-Dow.json": 36000, "sr-100K.json": 86400}
+# the local pilot lists keep the wall caps of the build (72,000 s at 100,000): A2 stopped the pilot
+# after 2 of its 10 runs, and the lists did not change
+PILOT_WALL_CAP_S = {"sr.json": 36000, "sr-100K.json": 72000}
 
 
 def arms_of(name: str, arms: dict = ARMS) -> list[str]:
