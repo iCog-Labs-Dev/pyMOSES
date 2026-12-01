@@ -122,7 +122,8 @@ def clean(s: dict) -> dict:
                             "reached": _bool(r.get("reached"))})
     out = {k: _num(s.get(k)) for k in ("test_nmse", "train_nmse", "actual_evals", "n_evals",
                                         "cpu_s", "wall_s", "ru_maxrss_kb",
-                                        "final_program_nodes", "fit_test_nmse")}
+                                        "final_program_nodes", "fit_test_nmse",
+                                        "evaluations")}
     fsel = s.get("fit_selection") if isinstance(s.get("fit_selection"), dict) else {}
     out["fit_sel_test_nmse"] = _num(fsel.get("test_nmse"))
     sha = s.get("binary_sha256")
@@ -141,9 +142,11 @@ def clean(s: dict) -> dict:
     return out
 
 
-def _load_dir(d: Path, arm: str, into: dict, rows: list, source: str) -> None:
+def _load_dir(d: Path, arm: str, into: dict, rows: list, source: str,
+              splits: tuple = SPLITS, as_arm: str | None = None) -> None:
     """The runs of `arm` in `d/runs/*/summary.json` into `into[task][arm][seed]` (the layout of
-    `phase_report._load`), and one record per run into `rows`."""
+    `phase_report._load`), and one record per run into `rows`. Amendment A2: `splits` (default
+    81-90) and `as_arm` (store the runs under this arm name; default `arm`)."""
     for f in sorted(d.glob("runs/*/summary.json")):
         if f.stat().st_size > MAX_JSON_BYTES:
             continue
@@ -154,11 +157,13 @@ def _load_dir(d: Path, arm: str, into: dict, rows: list, source: str) -> None:
         if not isinstance(s, dict):
             continue
         s = clean(s)
-        if s["arm"] != arm or s["task"] not in DATASETS or s["seed"] not in SPLITS:
+        if s["arm"] != arm or s["task"] not in DATASETS or s["seed"] not in splits:
             continue
         s["_run_dir"] = str(f.parent)
         s["_source"] = source
-        into.setdefault(s["task"], {}).setdefault(arm, {})[s["seed"]] = s
+        if as_arm is not None:
+            s["arm"] = as_arm
+        into.setdefault(s["task"], {}).setdefault(s["arm"], {})[s["seed"]] = s
         rows.append(s)
 
 
