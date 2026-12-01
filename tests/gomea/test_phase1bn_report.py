@@ -62,6 +62,8 @@ def fake_runs(tmp_path: Path) -> dict:
             _write_run(m, ds, rep.MOSES, seed,
                        {"test_nmse": t, "train_nmse": t - 1, "n_evals": 20000,
                         "actual_evals": 20000, "final_program": "+($1 *(2 $2))",
+                        "selection": "raw", "fit_test_nmse": 0.9 * t,
+                        "fit_selection": {"index": 1, "test_nmse": 0.7 * t},
                         "progress_points": 3,
                         "progress_check": {"pass": True, "end_is_cand_best": True}},
                        MOSES_PROGRESS)
@@ -69,6 +71,7 @@ def fake_runs(tmp_path: Path) -> dict:
                        {"test_nmse": gf * t, "train_nmse": gf * t - 1, "evaluations": 21772.0,
                         "actual_evals": 21771, "final_program_nodes": 31.0,
                         "final_program": "(x0*x1)", "progress_points": 3,
+                        "binary_sha256": "ab" * 32,
                         "progress_check": {"pass": True, "end_equals_summary": False}},
                        GPG_PROGRESS)
             _write_run(base, ds, rep.BASE, seed,
@@ -104,13 +107,16 @@ def test_untrusted_input(tmp_path):
     bad = d["gpgomea"] / "runs" / "Air__GPG-NOLS-20K__s81" / "summary.json"
     s = json.loads(bad.read_text())
     s.update(test_nmse="1e-9", cpu_s=True, final_program_nodes="31", anytime="x",
-             progress_check={"pass": "yes"}, extra={"__class__": "x"})
+             progress_check={"pass": "yes"}, extra={"__class__": "x"},
+             binary_sha256="../../etc/passwd", selection="fitted", fit_selection=[1])
     bad.write_text(json.dumps(s))
     (d["moses"] / "runs" / "Air__MOSES-CPP-20K__s82" / "summary.json").write_text("{not json")
     runs, rows = rep.load(d["gpgomea"], d["moses"], d["base"])
     g = runs["Air"][rep.GPG][81]
     assert g["test_nmse"] is None and g["cpu_s"] is None and g["final_program_nodes"] is None
     assert g["progress_check"]["pass"] is None and "extra" not in g
+    assert g["binary_sha256"] is None and g["selection"] is None
+    assert g["fit_sel_test_nmse"] is None
     assert 82 not in runs["Air"][rep.MOSES] and len(rows) == 59
 
 
@@ -165,6 +171,10 @@ def test_medians(tmp_path):
     assert m["median_size"] == 7  # +($1 *(2 $2)): "(" twice plus 5 atoms (phase_report._nodes)
     assert med[(rep.MOSES, "pooled6")]["n"] == 10 and med[(rep.MOSES, "pooled7")]["n"] == 20
     assert med[(rep.MOSES, "Con")]["n"] == 0 and med[(rep.MOSES, "Con")]["median_test_nmse"] is None
+    # amendment A1: the fitted MOSES values are descriptive columns
+    assert m["median_fit_test_nmse"] == pytest.approx(0.9 * 14.5)
+    assert m["median_fit_sel_test_nmse"] == pytest.approx(0.7 * 14.5)
+    assert med[(rep.GPG, "Air")]["median_fit_test_nmse"] is None
 
 
 def test_run_health(tmp_path):
@@ -174,8 +184,9 @@ def test_run_health(tmp_path):
     g = next(r for r in h if r["arm"] == rep.GPG)
     assert g["actual_evals"] == 21771 and g["progress_pass"] is True
     assert g["end_is_best"] is False and g["peak_mb"] == 2.0 and g["status"] == "ok"
+    assert g["binary_sha256"] == "ab" * 32 and g["selection"] is None
     m = next(r for r in h if r["arm"] == rep.MOSES)
-    assert m["end_is_best"] is True and m["progress_points"] == 3
+    assert m["end_is_best"] is True and m["progress_points"] == 3 and m["selection"] == "raw"
     b = next(r for r in h if r["arm"] == rep.BASE)
     assert b["actual_evals"] == 20000 and b["progress_pass"] is None
 

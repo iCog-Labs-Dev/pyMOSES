@@ -33,7 +33,10 @@ Outputs in OUT_DIR:
   medians over the runs that are ok of test NMSE, train NMSE, actual evaluations, CPU s, peak
   memory (MB) and size (`phase_report._nodes`: each tool's own node count), with `n` (runs
   found) and `n_not_ok`. Actual evaluations: `actual_evals` of the C++ arms, `n_evals` of
-  BASE-TLS.
+  BASE-TLS. Descriptive only (amendment A1), for MOSES-CPP-20K with `select_raw`:
+  `median_fit_test_nmse` (the test NMSE of the reported program with the a + b*f fit on train)
+  and `median_fit_sel_test_nmse` (the test NMSE of the part B rule: the candidate selected and
+  scored with that fit, `fit_selection`); empty for the other arms.
 * `curves_by_dataset.json` and `curves_pooled.json`: the best training NMSE so far against the
   evaluations (see `curve_value`). The C++ arms use the grid `GRID` (the grid of the round 17
   dashboard) cut at the budget, 20,000; each arm also gets `end`, the medians of the final
@@ -48,11 +51,15 @@ Outputs in OUT_DIR:
   runs with a value. Only runs that are ok count; the others are listed in `excluded`.
 * `run_health.csv`: one row per run: status, exit code, wall s, CPU s, peak MB, actual
   evaluations, and for the C++ arms the progress points and the end check (`progress_pass`;
-  `end_is_best`: MOSES `end_is_cand_best`, GP-GOMEA `end_equals_summary`).
+  `end_is_best`: MOSES `end_is_cand_best`, GP-GOMEA `end_equals_summary`), the selection rule
+  of MOSES (`selection`: "raw" with `select_raw`) and the SHA-256 of the GP-GOMEA binary
+  (`binary_sha256`).
 
 The training NMSE of the curves is in % of the variance of the training target. For the C++
 arms it is the NMSE of the program's own output (no a + b*f fit); for BASE-TLS it is that of its
-per-term least-squares fit. The test NMSE of each arm is the summary's `test_nmse`.
+per-term least-squares fit. The test NMSE of each arm is the summary's `test_nmse` (the primary
+measure). With amendment A1 (`select_raw`), that of MOSES-CPP-20K is the program's own output,
+selected on the validation NMSE of the program's own output, as for GPG-NOLS-20K.
 """
 
 from __future__ import annotations
@@ -115,10 +122,16 @@ def clean(s: dict) -> dict:
                             "reached": _bool(r.get("reached"))})
     out = {k: _num(s.get(k)) for k in ("test_nmse", "train_nmse", "actual_evals", "n_evals",
                                         "cpu_s", "wall_s", "ru_maxrss_kb",
-                                        "final_program_nodes")}
+                                        "final_program_nodes", "fit_test_nmse")}
+    fsel = s.get("fit_selection") if isinstance(s.get("fit_selection"), dict) else {}
+    out["fit_sel_test_nmse"] = _num(fsel.get("test_nmse"))
+    sha = s.get("binary_sha256")
+    out["binary_sha256"] = sha if isinstance(sha, str) and len(sha) == 64 and all(
+        c in "0123456789abcdef" for c in sha) else None
     out.update({
         "task": _str(s.get("task")), "arm": _str(s.get("arm")), "seed": _int(s.get("seed")),
         "run_id": _str(s.get("run_id")), "status": _str(s.get("status")),
+        "selection": s.get("selection") if s.get("selection") in ("raw",) else None,
         "exit_code": _int(s.get("exit_code")), "final_program": _str(s.get("final_program")),
         "progress_points": _int(s.get("progress_points")),
         "progress_check": {k: _bool(chk.get(k))
@@ -254,6 +267,8 @@ MEASURES = {
     "cpu_s": lambda s: s["cpu_s"],
     "peak_mb": peak_mb,
     "size": size,
+    "fit_test_nmse": lambda s: s["fit_test_nmse"],  # descriptive only (amendment A1)
+    "fit_sel_test_nmse": lambda s: s["fit_sel_test_nmse"],  # descriptive only (amendment A1)
 }
 MEDIAN_FIELDS = ["arm", "dataset", "n", "n_not_ok"] + [f"median_{k}" for k in MEASURES]
 
@@ -274,7 +289,7 @@ def medians(runs: dict) -> list[dict]:
 
 HEALTH_FIELDS = ["arm", "dataset", "split", "run_id", "source", "status", "exit_code", "wall_s",
                  "cpu_s", "peak_mb", "actual_evals", "progress_points", "progress_pass",
-                 "end_is_best"]
+                 "end_is_best", "selection", "binary_sha256"]
 
 
 def run_health(rows: list[dict]) -> list[dict]:
@@ -289,6 +304,7 @@ def run_health(rows: list[dict]) -> list[dict]:
             "wall_s": s["wall_s"], "cpu_s": s["cpu_s"], "peak_mb": peak_mb(s),
             "actual_evals": actual_evals(s), "progress_points": s["progress_points"],
             "progress_pass": chk["pass"], "end_is_best": best,
+            "selection": s["selection"], "binary_sha256": s["binary_sha256"],
         })
     return out
 
