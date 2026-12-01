@@ -1,6 +1,8 @@
-# Server round 18: pre-registration (draft, 2026-12-01)
+# Server round 18: pre-registration (2026-12-01)
 
-**Status:** draft, not approved. The agent wrote it after the user's request below.
+**Status:** approved by the user on 2026-12-01: "approved, run both budgets use subagent for your
+building." (`APPROVALS.md`). The agent wrote the details; the user approved them as a whole and chose
+both budgets (20,000 and 100,000). Not built yet.
 
 **The user's request (2026-12-01):** "I would like us to set up the HC-TLS again with the penality
 included".
@@ -10,7 +12,8 @@ included".
 | Item | Origin |
 |---|---|
 | HC-TLS with the complexity penalty of BASE-TLS | The user (2026-12-01) |
-| The route (`-a hc-capped` with no cap and `--gomea-accept-complexity-ratio 0.125`), the questions, the contrasts, the estimate, the two budgets | Agent-written, not approved |
+| Both budgets (20,000 and 100,000) | The user (2026-12-01), from the agent's two options |
+| The route (`-a hc-capped` with no cap and `--gomea-accept-complexity-ratio 0.125`), the questions, the contrasts, the estimate | Agent-written, approved as a whole |
 
 ## Why
 

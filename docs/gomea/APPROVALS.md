@@ -849,3 +849,10 @@ user confirms it.
   larger budget; the standard budget) are not decided.
   * The user's next request: "I would like us to set up the HC-TLS again with the penality
     included". The design follows; it is not written yet.
+* **Round 18 pre-registration approved (2026-12-01):** `SERVER-ROUND18-PREREGISTRATION.md`, HC-TLS
+  with the complexity penalty of BASE-TLS (HC-TLS-PEN: `-a hc-capped` with no cap,
+  `--gomea-accept-complexity-ratio 0.125`). The user: "approved, run both budgets use subagent for
+  your building."
+  * Both budgets: 20,000 and 100,000 (the user's choice of the agent's two options).
+  * The build goes to a subagent in a separate clone; the main agent keeps the design, the review
+    and the verification.
