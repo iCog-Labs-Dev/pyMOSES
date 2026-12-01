@@ -154,9 +154,44 @@ No deme cap (the user's rule for HC, 2026-11-26).
   * **Proposal after Part B (the user decides):** if BASE-TLS-ALL keeps the size and CPU of BASE-TLS,
     the advantage over HC comes from GOMEA's search; if it loses them, it comes from the store.
 
+* **A2 (2026-12-01, the user's decision; the values are agent-written): no pilot; the server values
+  come from a projection.**
+  * **The user:** "No we don't need that pilot. Just use what you know about it so far and project
+    whatever you need to do for the server run. No more pilot is needed." The main agent stopped
+    the pilot service `r18-pilot` after 2 of its 10 runs. The pilot gate does not apply.
+  * **The data (no NMSE read):**
+    * Pilot, old split 1, 20,000 (clone `5284a94`): HC-TLS-PEN Con 930 CPU-s, 333 MB, 22 demes;
+      Yac 475 CPU-s, 215 MB, 43 demes. Round 17's pilot HC-TLS on the same runs: Con 890 CPU-s,
+      333 MB; Yac 339 CPU-s, 324 MB. So the penalty did not make HC cheaper: CPU ratio 1.04 and
+      1.40, with more demes.
+    * The local smoke (1,000 and 2,000 evaluations, splits 1–2): HC-TLS-PEN against HC-TLS and
+      BASE-TLS-ALL against BASE-TLS have median CPU ratios 0.94–0.98 and peak RSS ratios
+      0.97–1.00. At these small budgets the process base dominates, so this only shows that
+      nothing grows out of control.
+    * Code (`pymoses/gomea/oracle.py`, `finalize`): with `--gomea-deme-store accepted`, every
+      evaluation is still appended to the deme while the deme runs; `finalize` drops the
+      unaccepted entries at the end. So the peak inside a deme is the same for `all` and
+      `accepted`. Only MOSES's merge after the deme gets more candidates with `all` (more CPU,
+      and some memory for the candidate programs).
+    * Round 16 BASE-TLS peaks (server, splits 81–90): 1,379 MB at 20,000 (Tow; limit 5,120 MB),
+      3,814 MB at 100,000 (Tow; limit 8,192 MB), 551 MB on Dow. Round 17 HC-TLS peaks: 1,271,
+      3,840 and 3,640 MB.
+  * **Memory limits:** unchanged from the build (HC-TLS-PEN 4,096 / 6,553 / 8,192 MB; BASE-TLS-ALL
+    5,120 / 8,192 / 8,192 MB). The agent expects the BASE-TLS-ALL peaks near the round 16 peaks
+    plus the larger merge (about 5 GB at most on Tow at 100,000, 61 % of 8,192 MB).
+  * **Wall cap of the two 100,000 lists: 86,400 s** (was 72,000 s). Round 17's longest HC-TLS-100K
+    run took 44,645 s; at the pilot's CPU ratio 1.40 that is about 62,500 s, and CPU noise on a
+    shared machine reached 1.6 times (finding 1t). The cap is a guard only, and a run at the cap
+    counts as a failure.
+  * **Estimate:** HC-TLS-PEN = round 17 HC-TLS CPU × 1.0–1.4 (central 1.2): 20,000 23–32 CPU-h,
+    100,000 282–395 CPU-h, Dow 5–7 CPU-h; **`plan18` about 42 h (35–49 h)** with S0. BASE-TLS-ALL
+    = round 16 BASE-TLS CPU × 1.0–1.6 (phase 1o): 20,000 11–17 CPU-h, 100,000 126–202 CPU-h, Dow
+    1–2 CPU-h; **`plan18b` about 20–31 h**. The round: about 450–655 CPU-h, about 55–80 h in all.
+
 ## Limits
 
 * The partners ran in rounds 16 and 17 (same machine and code).
+* No pilot ran for BASE-TLS-ALL, and only 2 small runs for HC-TLS-PEN (amendment A2).
 * The penalty acts in HC's step choice and in GOMEA's acceptance. These are the same rule, but in
   different searches.
 * Dow is out of every verdict.
