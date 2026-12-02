@@ -879,3 +879,7 @@ user confirms it.
   at 6,144 MB; the user chose: "Just write the findings excluding the Yacth from every run so it's a
   fair comparison for all." The pre-registered outputs with Yacht stay in `phase1bn-results/` and
   `phase1bn-results/a2/`.
+* **Phase 1bn amendment A3 approved (2026-12-02):** BASE-TLS-1000S (pyMoses BASE-TLS with a 1,000 s
+  stop, splits 1–10, 6 datasets without Yacht) against the two 1,000 s GP-GOMEA arms; families F7 and
+  F8. The user asked: "Can you compare the BASE-TLS with GP-GOMEA on the same 1000s time limit? I want
+  to see how far the computation goes for this one." and then: "Please proceed."

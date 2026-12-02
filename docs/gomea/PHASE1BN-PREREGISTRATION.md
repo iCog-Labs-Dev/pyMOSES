@@ -140,3 +140,52 @@ other.
 GPG-NOLS-1000S with W = floor((available MB − 1,000) / 1,000), from 1 to 6, at its start (part B
 GP-GOMEA used a median of 0.4–1.6 GB per run and at most 3.0 GB). About 19.4 CPU-h: about 10 h at
 W = 2, about 5 h at W = 4.
+
+## Amendment A3 (2026-12-02, after the A2 results; approved by the user: "Please proceed.")
+
+**Why.** The user asked to compare BASE-TLS with GP-GOMEA at the same 1,000 s limit: "I want to see
+how far the computation goes for this one." Origin: the user. The agent proposed the design below.
+
+**What is known before the run** (round 16 server runs, BASE-TLS at 20,000 and 100,000 evaluations):
+BASE-TLS does about 35–70 evaluations per second early in a run and 12–28 per second near 100,000, so
+in 1,000 s it will probably reach about 10,000–50,000 evaluations. Its memory grows with the run (Dow
+at 100,000 went above 8 GB and failed). Its demes end mostly by convergence or stagnation, not by
+their evaluation budget, so a time limit with a very large evaluation limit leaves the deme schedule
+mostly the same.
+
+**New arm: BASE-TLS-1000S.** pyMoses `moses -a gomea` with the round 16 BASE-TLS argv unchanged
+(`configs/gomea/phase1bk/sr.json`), and the runner's time budget `{"time_s": 1000}`
+(`--max-time 1000 -m 1000000000`, the same stop as the part B MOSES runs; wall time).
+
+| Item | Value |
+|---|---|
+| Datasets | Air, Con, EnC, EnH, Tow, Dow. Yacht is out (the user's rule of 2026-12-02). |
+| Splits | 1–10 (part B), paired by split with the 1,000 s GP-GOMEA arms. |
+| Runs | 60, local, nice 19, 1 thread each (`OMP_NUM_THREADS=1` and the BLAS thread variables). |
+| Limits | 6,144 MB per run (RLIMIT_AS), wall cap 2,400 s per run. |
+| Order | Step 1: Air, Con, EnC, EnH, Tow (50 runs) with W = floor((MemAvailable MB − 1,000) / 1,500), from 1 to 3, at its start. Step 2: Dow (10 runs), 1 at a time. |
+| Failed run | It counts as a loss for BASE-TLS in its pair (the phase's rule). The report gives the count. |
+
+**Partners, no new runs:** GPG-LS-1000S (part B GP-GOMEA with linear scaling) and GPG-NOLS-1000S
+(amendment A2), splits 1–10.
+
+**Families** (test NMSE, paired by split; the verdict rule of this phase):
+* **F7** (pooled over Air, Con, EnC, EnH, Tow; 50 pairs; Holm over 2): BASE-TLS-1000S vs GPG-LS-1000S;
+  BASE-TLS-1000S vs GPG-NOLS-1000S.
+* **F8** (per dataset, 6 datasets, Holm over 6): BASE-TLS-1000S vs GPG-LS-1000S.
+* **Descriptive ("how far the computation goes"):** for each run, the evaluations reached by the
+  stop, the demes and their end reasons, the generations, CPU, peak memory and program size; the
+  median best training NMSE against wall seconds and against evaluations, per dataset, beside the
+  GP-GOMEA arms; MOSES-1000S (rescored) and BASE-TLS at 20,000 (splits 81–90, not paired) as
+  context.
+
+**Limits:** a time budget depends on the machine and its load. GPG-LS-1000S ran 16 at a time,
+GPG-NOLS-1000S 2 at a time, and BASE-TLS-1000S runs 1–3 at a time, so the report gives the
+evaluations of each run. BASE-TLS fits a coefficient to each term; GP-GOMEA's linear scaling fits
+only a + b·f.
+
+**Gate:** the related tests pass, and a smoke run (split 1 of Tow and Dow, a short time limit) gives
+complete outputs, with progress points that carry wall seconds. The smoke NMSE values are not read.
+
+**Estimate:** about 17 run-hours: about 17 h at W = 1, 9 h at W = 2, 6 h at W = 3 (free memory was
+3.9 GB on 2026-12-02).
