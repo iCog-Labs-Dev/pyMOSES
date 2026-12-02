@@ -191,6 +191,16 @@ def test_the_hook_does_not_change_the_search(direct):
     exp = [x for x in lines if x["kind"] == "expansion"]
     assert [x["expansion"] for x in exp] == list(range(1, len(exp) + 1))
     assert exp[-1]["n_evals"] == EVALS
+    # one trace line for each trace pair of each deme, in the same order, before its "end"
+    pairs = [p for e in events if e["type"] == "end" for p in e["trace"]]
+    traced = [[x["requests"], x["raw"]] for x in lines if x["kind"] == "trace"]
+    assert len(pairs) >= 2 and traced == pairs
+    k = 0
+    for x in lines:
+        if x["kind"] == "event" and x["type"] == "end":
+            k += 1
+        if x["kind"] == "trace":
+            assert k < len([e for e in events if e["type"] == "end"])
 
 
 def test_a_write_error_does_not_stop_the_run(direct, tmp_path):
@@ -307,7 +317,11 @@ def test_the_progress_has_seconds_evaluations_and_the_training_nmse(runs):
     assert secs == sorted(secs) and 0 < secs[-1] == s["progress_last_s"] < s["wall_s"]
     assert evals == sorted(evals) and evals[-1] == EVALS == s["actual_evals"] == s["n_evals"]
     assert vals == sorted(vals, reverse=True) and len(vals) == len(rows)
-    assert {r["point"] for r in rows} == {"generation", "end", "expansion"}
+    assert {r["point"] for r in rows} == {"trace", "generation", "end", "expansion"}
+    pairs = [p for d in runner._deme_walk(runner._read_events(rd / "events.jsonl"))
+             for p in d["trace"]]
+    assert chk["trace_lines"] == len(pairs) == sum(r["point"] == "trace" for r in rows) >= 2
+    assert chk["trace_lines_match"] is True
     # the last value is the best raw score of the trace, with the round 16 conversion; that
     # conversion gives sr_eval's training NMSE of the first printed program
     tr = runner.anytime_records(rd / "events.jsonl", EVALS, s["n_train"],
@@ -343,20 +357,27 @@ def test_a_time_budget_run(tmp_path):
 # ---- the records on made-up files
 
 
-def _stamps(path: Path, demes: list[tuple[list[int], int]], n_evals: list[int]) -> None:
-    """A wall_progress.jsonl: for each deme, its generations' requests and its end requests; one
-    expansion line after each deme with `n_evals[k]`. One second between two lines."""
-    t = 100.0
-    lines = [{"kind": "boot", "t": t}, {"kind": "moses_start", "t": t + 0.5}]
-    t += 0.5
-    for k, (gens, end) in enumerate(demes):
+def _stamps(path: Path, demes: list[list[tuple]], n_evals: list[int]) -> None:
+    """A wall_progress.jsonl: for each deme, its lines in order, ("trace", requests, raw),
+    ("generation", requests) or ("end", requests); one expansion line after each deme with
+    `n_evals[k]`. One second between two lines."""
+    t = 100.5
+    lines = [{"kind": "boot", "t": 100.0}, {"kind": "moses_start", "t": t}]
+    for k, steps in enumerate(demes):
         lines.append({"kind": "event", "t": (t := t + 1), "type": "invocation_start"})
         lines.append({"kind": "event", "t": (t := t + 1), "type": "init"})
-        for g, req in enumerate(gens):
-            lines.append({"kind": "event", "t": (t := t + 1), "type": "generation",
-                          "requests": req, "generation": g})
-        lines.append({"kind": "event", "t": (t := t + 1), "type": "end", "requests": end,
-                      "termination_reason": "converged", "generations": len(gens)})
+        g = 0
+        for step in steps:
+            t += 1
+            if step[0] == "trace":
+                lines.append({"kind": "trace", "t": t, "requests": step[1], "raw": step[2]})
+            elif step[0] == "generation":
+                lines.append({"kind": "event", "t": t, "type": "generation",
+                              "requests": step[1], "generation": g})
+                g += 1
+            else:
+                lines.append({"kind": "event", "t": t, "type": "end", "requests": step[1],
+                              "termination_reason": "converged", "generations": g})
         lines.append({"kind": "expansion", "t": (t := t + 1), "expansion": k + 1,
                       "n_evals": n_evals[k]})
     path.write_text("".join(json.dumps(x) + "\n" for x in lines))
@@ -365,43 +386,61 @@ def _stamps(path: Path, demes: list[tuple[list[int], int]], n_evals: list[int]) 
 DEMES = [([(30, -800.0, None), (120, -600.0, None)], (120, -590.0), None),
          ([(50, -700.0, None)], (80, -500.0), None)]
 TRACES = [[[1, -900.0], [25, -800.0], [100, -590.0]], [[60, -500.0]]]
+STEPS = [[("trace", 1, -900.0), ("trace", 25, -800.0), ("generation", 30),
+          ("trace", 100, -590.0), ("generation", 120), ("end", 120)],
+         [("generation", 50), ("trace", 60, -500.0), ("end", 80)]]
+
+
+def _made_up(tmp_path: Path, steps=STEPS, n_evals=(120, 200)) -> tuple[Path, Path]:
+    ev, wp = tmp_path / "events.jsonl", tmp_path / "wall.jsonl"
+    ev.write_text(gomea_log(DEMES, traces=TRACES))
+    _stamps(wp, steps, list(n_evals))
+    return ev, wp
 
 
 def test_records_from_made_up_files(tmp_path):
-    ev, wp = tmp_path / "events.jsonl", tmp_path / "wall.jsonl"
-    ev.write_text(gomea_log(DEMES, traces=TRACES))
-    _stamps(wp, [([30, 120], 120), ([50], 80)], [120, 200])
+    ev, wp = _made_up(tmp_path)
     rows, f = runner.wall_progress_records(wp, ev, 10, 100.0, n_evals=200)
-    assert f["progress_check"]["pass"] is True and f["progress_source"] == "trace"
+    c = f["progress_check"]
+    assert c["pass"] is True and f["progress_source"] == "trace"
+    assert c["trace_lines"] == 4 and c["trace_lines_match"] is True
     got = [(r["point"], r["evals"], r["seconds"], r["deme"], r["best_raw"]) for r in rows]
     assert got == [
-        ("generation", 30, 3.0, 1, -800.0), ("generation", 120, 4.0, 1, -590.0),
-        ("end", 120, 5.0, 1, -590.0), ("expansion", 120, 6.0, 1, -590.0),
-        ("generation", 170, 9.0, 2, -590.0), ("end", 200, 10.0, 2, -500.0),
-        ("expansion", 200, 11.0, 2, -500.0)]
+        ("trace", 1, 3.0, 1, -900.0), ("trace", 25, 4.0, 1, -800.0),
+        ("generation", 30, 5.0, 1, -800.0), ("trace", 100, 6.0, 1, -590.0),
+        ("generation", 120, 7.0, 1, -590.0), ("end", 120, 8.0, 1, -590.0),
+        ("expansion", 120, 9.0, 1, -590.0), ("generation", 170, 12.0, 2, -590.0),
+        ("trace", 180, 13.0, 2, -500.0), ("end", 200, 14.0, 2, -500.0),
+        ("expansion", 200, 15.0, 2, -500.0)]
     # the conversion: 100 * (-raw / n_train) / var
     assert rows[-1]["best_train_nmse"] == pytest.approx(100 * (500.0 / 10) / 100.0)
-    assert f["progress_last_s"] == 11.0 and f["moses_start_s"] == 0.5
+    assert f["progress_last_s"] == 15.0 and f["moses_start_s"] == 0.5
     assert f["deme_end_reasons"] == {"converged": 2} and f["generations"] == 3
     assert f["demes"]["requests"] == [120, 80] and f["actual_evals"] == 200
 
 
 def test_the_check_fails_on_wrong_lines(tmp_path):
-    ev, wp = tmp_path / "events.jsonl", tmp_path / "wall.jsonl"
-    ev.write_text(gomea_log(DEMES, traces=TRACES))
-    _stamps(wp, [([30, 120], 120), ([50], 80)], [120, 199])  # MOSES counts one less
+    ev, wp = _made_up(tmp_path, n_evals=(120, 199))  # MOSES counts one less
     _rows_, f = runner.wall_progress_records(wp, ev, 10, 100.0, n_evals=200)
     c = f["progress_check"]
     assert c["expansion_evals_match"] is False and c["pass"] is False
-    _stamps(wp, [([30, 120], 120), ([50], 90)], [120, 210])  # a deme that the log does not have
+    bad = [STEPS[0], [*STEPS[1][:2], ("end", 90)]]  # a deme that the log does not have
+    ev, wp = _made_up(tmp_path, steps=bad, n_evals=(120, 210))
     _rows_, f = runner.wall_progress_records(wp, ev, 10, 100.0, n_evals=210)
     assert f["progress_check"]["demes_match"] is False and f["progress_check"]["pass"] is False
+    bad = [STEPS[0], [STEPS[1][0], ("trace", 60, -501.0), STEPS[1][2]]]  # another raw score
+    ev, wp = _made_up(tmp_path, steps=bad)
+    _rows_, f = runner.wall_progress_records(wp, ev, 10, 100.0, n_evals=200)
+    c = f["progress_check"]
+    assert c["trace_lines_match"] is False and c["demes_match"] is True and c["pass"] is False
     # no "moses_start" line: the zero is the boot line, and the check fails
+    ev, wp = _made_up(tmp_path)
     lines = [x for x in wp.read_text().splitlines() if "moses_start" not in x]
     wp.write_text("\n".join(lines) + "\n")
     rows, f = runner.wall_progress_records(wp, ev, 10, 100.0)
     assert f["progress_zero"] == "boot" and rows[0]["seconds"] == 3.5
     assert f["progress_check"]["moses_start_found"] is False
+    assert f["progress_check"]["pass"] is False
 
 
 def test_deme_end_facts_counts_the_reasons_of_the_demes_with_evaluations(tmp_path):

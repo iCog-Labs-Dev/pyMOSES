@@ -13,6 +13,12 @@ against the seconds. This hook gives the seconds. It runs in the MOSES process, 
   writes to the GOMEA log. The line has `requests` (the deme's `ledger.requests`, when the
   event has a ledger), `generation` (a "generation" event), and `termination_reason` and
   `generations` (an "end" event);
+* `{"kind": "trace", "t": T, "requests": R, "raw": V}`: after each point of the round 16 trace
+  (`--gomea-trace 1`): a charged evaluation of the deme whose raw score V is a new best of the
+  deme, at the deme's request count R. These lines give the time of each step of the
+  best-so-far curve. (A GOMEA generation can take minutes: one generation of Tow took more than
+  60 s in the A3 smoke run, so the "generation" lines alone are too coarse for a curve against
+  the seconds.)
 * `{"kind": "expansion", "t": T, "expansion": N, "n_evals": E}`: after each expansion of
   `local_moses` (`stats.n_expansions`, `stats.n_evals`; an `expansion_hooks` entry).
 
@@ -20,19 +26,23 @@ T is `time.monotonic()` in seconds. `moses_sr_runner.py` (the manifest key `"wal
 turns the lines and the GOMEA log into `progress.csv`: the seconds since "moses_start", the
 run's evaluations and the best training NMSE so far (`wall_progress_records`).
 
-**The hook does not change the search.** It wraps two functions and adds one expansion hook:
+**The hook does not change the search.** It wraps three functions and adds one expansion hook:
 
 * `TelemetrySink.emit`: the wrapper first calls the original method with the same arguments,
   so the GOMEA log does not change. Then it reads the event fields and writes its own line;
 * `local_moses.local_moses`: the wrapper writes the "moses_start" line and then calls the
   original function with the same arguments. `run_moses` imports `local_moses` inside its
   body, at the call, so it gets the wrapper;
+* `EvaluationOracle._trace_point`: the wrapper calls the original method and then, when the
+  trace has a new pair, reads that pair and writes its line. Without the trace option the
+  oracle does not call the method;
 * the expansion hook only reads `stats`.
 
 The hook draws no random number and changes no state of MOSES. Each line costs one file
-append (a few tens of microseconds), once for each GOMEA event (a few per generation) and
-once for each expansion. `tests/gomea/test_phase1bn_a3.py` checks that the stdout and the
-GOMEA log of a run with an evaluation budget are the same with and without the hook.
+append (a few tens of microseconds), once for each GOMEA event (a few per generation), each
+trace point (a new best of a deme) and each expansion. `tests/gomea/test_phase1bn_a3.py`
+checks that the stdout and the GOMEA log of a run with an evaluation budget are the same with
+and without the hook.
 
 **A write error does not stop the run** (the rule of `hc_progress.py`, the RV16 review of
 round 17, F8). On an `OSError` of the file, the hook writes no more lines and writes one line
@@ -93,6 +103,11 @@ class WallProgress:
                 rec["generations"] = fields["generations"]
         self.write(rec)
 
+    def trace(self, requests: int, raw: float) -> None:
+        """The line of one new pair of the deme's trace."""
+        self.write({"kind": "trace", "t": self.clock(), "requests": int(requests),
+                    "raw": float(raw)})
+
     def __call__(self, mp, dex, pa, stats) -> None:
         """The expansion hook of `local_moses.expansion_hooks`."""
         self.write({"kind": "expansion", "t": self.clock(),
@@ -112,13 +127,14 @@ class WallProgress:
 def install(path: str | Path) -> WallProgress:
     """Install the hook for the lines in `path` (see the module docstring). A second call
     removes the first hook before it installs the new one."""
-    from pymoses.gomea import telemetry
+    from pymoses.gomea import oracle, telemetry
     from pymoses.moses.moses import local_moses as lm
 
     uninstall()
     hook = WallProgress(path)
     orig_emit = telemetry.TelemetrySink.emit
     orig_local = lm.local_moses
+    orig_trace = oracle.EvaluationOracle._trace_point
 
     def emit(self, event_type, **fields):
         orig_emit(self, event_type, **fields)
@@ -129,17 +145,25 @@ def install(path: str | Path) -> WallProgress:
         hook.moses_start()
         return orig_local(*args, **kwargs)
 
+    def _trace_point(self, score):
+        n = len(self.trace)
+        orig_trace(self, score)
+        if len(self.trace) > n:
+            requests, raw = self.trace[-1]
+            hook.trace(requests, raw)
+
     telemetry.TelemetrySink.emit = emit
     lm.local_moses = local_moses
+    oracle.EvaluationOracle._trace_point = _trace_point
     lm.expansion_hooks.append(hook)
-    _INSTALLED.update(hook=hook, emit=orig_emit, local=orig_local)
+    _INSTALLED.update(hook=hook, emit=orig_emit, local=orig_local, trace=orig_trace)
     hook.boot()
     return hook
 
 
 def uninstall() -> None:
     """Remove the hook of `install` and put back the original functions."""
-    from pymoses.gomea import telemetry
+    from pymoses.gomea import oracle, telemetry
     from pymoses.moses.moses import local_moses as lm
 
     if not _INSTALLED:
@@ -147,5 +171,6 @@ def uninstall() -> None:
     hook = _INSTALLED.pop("hook")
     telemetry.TelemetrySink.emit = _INSTALLED.pop("emit")
     lm.local_moses = _INSTALLED.pop("local")
+    oracle.EvaluationOracle._trace_point = _INSTALLED.pop("trace")
     if hook in lm.expansion_hooks:
         lm.expansion_hooks.remove(hook)

@@ -318,15 +318,18 @@ key `"anytime"` needs an evaluation budget: with a time budget it gives no field
 
 * The hook (`wall_progress.py`) writes `RUN_DIR/wall_progress.jsonl`: a time stamp
   (`time.monotonic()`) at the start of `local_moses` ("moses_start", the start of
-  `--max-time`), after each GOMEA event (with the deme's `ledger.requests`) and after each
-  expansion (with `stats.n_evals`). It only reads, so the search, the stdout and the GOMEA log
+  `--max-time`), after each GOMEA event (with the deme's `ledger.requests`), after each new
+  pair of the `--gomea-trace` trace (a new best raw score of the deme, with its requests) and
+  after each expansion (with `stats.n_evals`). The trace lines give the time of each step of
+  the best-so-far curve: one GOMEA generation can take minutes (Tow, in the A3 smoke run: more
+  than 60 s). It only reads, so the search, the stdout and the GOMEA log
   do not change (`tests/gomea/test_phase1bn_a3.py`). The runner removes the two files of an
   earlier attempt of the run before it starts MOSES.
-* `progress.csv` (`wall_progress_records`): one row for each "generation" and "end" event and
-  each expansion, in time order: `evals` (the run's evaluations: the sum of the requests of the
-  earlier demes plus the deme's `ledger.requests`, the rule of round 16; at an expansion,
-  `stats.n_evals`), `seconds` (the time since "moses_start"), `best_train_nmse`, `point`
-  ("generation", "end" or "expansion"), `deme` (from 1), `generation`, `termination_reason`
+* `progress.csv` (`wall_progress_records`): one row for each trace line, each "generation" and
+  "end" event and each expansion, in time order: `evals` (the run's evaluations: the sum of the
+  requests of the earlier demes plus the deme's `ledger.requests`, the rule of round 16; at an
+  expansion, `stats.n_evals`), `seconds` (the time since "moses_start"), `best_train_nmse`, `point`
+  ("trace", "generation", "end" or "expansion"), `deme` (from 1), `generation`, `termination_reason`
   and `best_raw`. The value is the rule of the round 16 `anytime` records: the best raw score
   of the points of the GOMEA log at or before `evals` (the `--gomea-trace` pairs of a deme when
   it has them, so every charged evaluation; else its "generation" and "end" records), as a
@@ -341,7 +344,8 @@ key `"anytime"` needs an evaluation budget: with a time budget it gives no field
   "moses_start" line, the demes of the lines are the demes of the GOMEA log (`demes_match`),
   their evaluations sum to `n_evals`, the `n_evals` of each expansion line is the sum of the
   closed demes and the last one is `n_evals`, the seconds, the evaluations and the best raw
-  score never go back, and the last row has the best raw score of the log. Descriptive, not in
+  score never go back, the last row has the best raw score of the log, and (source "trace")
+  the trace lines are the trace pairs of the log (`trace_lines_match`). Descriptive, not in
   `pass`: `conversion_rel_diff` (the conversion of the first printed score against
   `first_train_nmse`, as `anytime_check.search_rel_diff`).
 * A write error of the hook does not stop the run (the rule of `hc_progress.py`): the summary
@@ -1847,29 +1851,30 @@ def _walk_records(recs: list[tuple]) -> tuple[list[dict], list[tuple]]:
     `_deme_walk` (a deme starts at "invocation_start", or at a "generation" or "end" record
     without an open deme; an "end" record closes it). `recs` are (type, record) pairs; a record
     has the deme's evaluations so far in `requests` and, for "end", `termination_reason` and
-    `generations`. A pair of another type only gets a state. Returns the demes (`start`,
-    `requests`, `ended`, `reason`, `generations`, `generation_events`) and, for each pair, the
-    state after it: (the run's evaluations at a "generation" or "end" record, else None; the
-    number of the deme, from 1, or of the last closed deme; the evaluations of the closed
-    demes)."""
+    `generations`. A "trace" record (a trace line of `wall_progress.py`) is a point in the open
+    deme, as a "generation" record without a generation. A pair of another type only gets a
+    state. Returns the demes (`start`, `requests`, `ended`, `reason`, `generations`,
+    `generation_events`) and, for each pair, the state after it: (the run's evaluations at a
+    "generation", "trace" or "end" record, else None; the number of the deme, from 1, or of the
+    last closed deme; the evaluations of the closed demes)."""
     demes: list[dict] = []
     state: list[tuple] = []
     cur, offset = None, 0
     for t, r in recs:
-        if t == "invocation_start" or (cur is None and t in ("generation", "end")):
+        if t == "invocation_start" or (cur is None and t in ("generation", "trace", "end")):
             if cur is not None:  # a deme without an "end" record
                 demes.append(cur)
                 offset += cur["requests"]
             cur = {"start": offset, "requests": 0, "ended": False, "reason": None,
                    "generations": None, "generation_events": 0}
         at = None
-        if t in ("generation", "end"):
+        if t in ("generation", "trace", "end"):
             req = _count(r.get("requests"))
             cur["requests"] = max(cur["requests"], req)
             at = offset + req
             if t == "generation":
                 cur["generation_events"] += 1
-            else:
+            elif t == "end":
                 g = r.get("generations")
                 cur.update(ended=True, reason=str(r.get("termination_reason")),
                            generations=g if isinstance(g, int) and not isinstance(g, bool)
@@ -1941,19 +1946,24 @@ def wall_progress_records(progress: Path, events: Path, n_train: int,
     def best_at(e: int) -> float | None:
         return max((raw for at, raw in vals if at <= e), default=None)
 
-    # the run's evaluations at each line: the GOMEA events with the rule of _deme_walk, and
-    # MOSES's own n_evals at the expansion lines
-    demes, state = _walk_records([(x.get("type") if x.get("kind") == "event" else None, x)
-                                  for x in lines])
+    # the run's evaluations at each line: the GOMEA events and the trace lines with the rule of
+    # _deme_walk, and MOSES's own n_evals at the expansion lines
+    kinds = {"event": None, "trace": "trace"}
+    demes, state = _walk_records([(x.get("type") if x.get("kind") == "event"
+                                   else kinds.get(x.get("kind")), x) for x in lines])
     rows: list[dict] = []
+    stamped_trace = []
     expansion_ok = True
     for x, (at, k, closed) in zip(lines, state, strict=True):
         kind = x.get("kind")
-        if kind == "event" and at is not None:
-            rows.append({"t": _real(x.get("t")), "evals": at, "point": x.get("type"),
+        if kind in ("event", "trace") and at is not None:
+            point = x.get("type") if kind == "event" else "trace"
+            rows.append({"t": _real(x.get("t")), "evals": at, "point": point,
                          "deme": k, "generation": x.get("generation"),
                          "termination_reason": x.get("termination_reason"),
                          "best_raw": best_at(at)})
+            if kind == "trace":
+                stamped_trace.append((at, _real(x.get("raw"))))
         elif kind == "expansion":
             e = _count(x.get("n_evals"))
             expansion_ok = expansion_ok and e == closed
@@ -1970,6 +1980,7 @@ def wall_progress_records(progress: Path, events: Path, n_train: int,
     raws = [r["best_raw"] for r in rows if r["best_raw"] is not None]
     exp_rows = [r for r in rows if r["point"] == "expansion"]
     first = raw_to_train_nmse(first_score, n_train, var_scaled)
+    log_trace = [p for d in walk if d["trace"] is not None for p in d["trace"]]
     check = {
         "rule": "100 * (-raw / n_train) / var(y_scaled) of the best raw score of the points at "
                 "or before the evaluations",
@@ -1981,6 +1992,8 @@ def wall_progress_records(progress: Path, events: Path, n_train: int,
         "log_evals_total": total,
         "log_evals_match_n_evals": None if n_evals is None else total == n_evals,
         "expansions": len(exp_rows),
+        "trace_lines": len(stamped_trace),
+        "trace_lines_match": (stamped_trace == log_trace) if traced else None,
         "expansion_evals_match": (bool(exp_rows) and expansion_ok
                                   and (n_evals is None or exp_rows[-1]["evals"] == n_evals)),
         "seconds_monotone": None not in secs and all(
@@ -1995,7 +2008,8 @@ def wall_progress_records(progress: Path, events: Path, n_train: int,
     }
     check["pass"] = bool(rows) and all(check[k] is True for k in (
         "moses_start_found", "demes_match", "log_evals_match_n_evals", "expansion_evals_match",
-        "seconds_monotone", "evals_monotone", "best_monotone", "end_is_log_best"))
+        "seconds_monotone", "evals_monotone", "best_monotone", "end_is_log_best")) and (
+        source != "trace" or check["trace_lines_match"] is True)
     fields = {
         "actual_evals": n_evals if n_evals is not None else total,
         "progress_points": len(rows),
