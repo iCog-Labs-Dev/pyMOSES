@@ -34,6 +34,8 @@ A manifest (JSON) has these keys:
   per-deme progress (see "Phase 1bn" below).
 * optionally `"select_raw": true` (Phase 1bn, amendment A1): a C++ MOSES arm selects and scores
   without the a + b*f fit (see "Phase 1bn" below).
+* optionally `"wall_progress": true` (Phase 1bn, amendment A3): a pyMoses `-a gomea` arm gets
+  the progress against the wall seconds (see "Phase 1bn, amendment A3" below).
 
 **MOSES regression setup** (Phase 1f; see `PHASE1F-PREREGISTRATION.md`). MOSES scores a
 regression candidate by raw squared error (pyMoses: of the least-squares
@@ -306,6 +308,45 @@ same split and seed give the same stdout (checked on split 1 of Yac, `-m 3000`).
     `cand_best_raw` and the `nmse_raw` of `sr_eval.py` for the same program, is at most
     `CPP_CONVERSION_TOL` (float32 scores: about 1e-7). This checks the score definition.
 
+**Phase 1bn, amendment A3 (BASE-TLS at 1,000 s; new fields only, the other values do not
+change).** With the manifest key `"wall_progress": true`, a pyMoses `-a gomea` arm gets the
+hook of `wall_progress.py` and the progress against the wall seconds. Without the key (or with
+false) the command line and the summary do not change. `expand` refuses a value that is not true
+or false, and refuses the key for an arm with a binary that is not a pyMoses `-a gomea` arm, an
+arm with `"events": false` or its own `--gomea-log`, and an arm with a seed block. (The round 16
+key `"anytime"` needs an evaluation budget: with a time budget it gives no field.)
+
+* The hook (`wall_progress.py`) writes `RUN_DIR/wall_progress.jsonl`: a time stamp
+  (`time.monotonic()`) at the start of `local_moses` ("moses_start", the start of
+  `--max-time`), after each GOMEA event (with the deme's `ledger.requests`) and after each
+  expansion (with `stats.n_evals`). It only reads, so the search, the stdout and the GOMEA log
+  do not change (`tests/gomea/test_phase1bn_a3.py`). The runner removes the two files of an
+  earlier attempt of the run before it starts MOSES.
+* `progress.csv` (`wall_progress_records`): one row for each "generation" and "end" event and
+  each expansion, in time order: `evals` (the run's evaluations: the sum of the requests of the
+  earlier demes plus the deme's `ledger.requests`, the rule of round 16; at an expansion,
+  `stats.n_evals`), `seconds` (the time since "moses_start"), `best_train_nmse`, `point`
+  ("generation", "end" or "expansion"), `deme` (from 1), `generation`, `termination_reason`
+  and `best_raw`. The value is the rule of the round 16 `anytime` records: the best raw score
+  of the points of the GOMEA log at or before `evals` (the `--gomea-trace` pairs of a deme when
+  it has them, so every charged evaluation; else its "generation" and "end" records), as a
+  training NMSE (`raw_to_train_nmse`). It is empty before the first point.
+* The summary gets `actual_evals` (`n_evals`; the log's sum when the stdout has none),
+  `progress_points` (the rows), `progress_source` ("trace", "mixed" or "generations"),
+  `progress_zero` ("moses_start"; "boot", the install of the hook, when the run has no
+  "moses_start" line), `moses_start_s` (the seconds from the install of the hook to
+  "moses_start"), `progress_last_s` (the seconds of the last row), `demes` (`deme_summary`),
+  `deme_end_reasons`, `generations`, `generations_per_deme` and `demes_without_evals`
+  (`deme_end_facts`), and `progress_check`. Its `pass` is true when the file has a
+  "moses_start" line, the demes of the lines are the demes of the GOMEA log (`demes_match`),
+  their evaluations sum to `n_evals`, the `n_evals` of each expansion line is the sum of the
+  closed demes and the last one is `n_evals`, the seconds, the evaluations and the best raw
+  score never go back, and the last row has the best raw score of the log. Descriptive, not in
+  `pass`: `conversion_rel_diff` (the conversion of the first printed score against
+  `first_train_nmse`, as `anytime_check.search_rel_diff`).
+* A write error of the hook does not stop the run (the rule of `hc_progress.py`): the summary
+  then gets `wall_progress_error`, the stderr line of the hook.
+
 The MOSES seed is the split number. Runs are resumable: an existing `summary.json` is
 kept.
 
@@ -356,6 +397,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sr_eval  # noqa: E402
 import sr_linear  # noqa: E402
 from hc_progress import ERROR_PREFIX as HC_PROGRESS_ERROR_PREFIX  # noqa: E402
+from wall_progress import ERROR_PREFIX as WALL_PROGRESS_ERROR_PREFIX  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -546,6 +588,18 @@ def _run_one(job: dict) -> dict:
             lineage += (
                 f"sys.path.insert(0, {str(Path(__file__).resolve().parent)!r}); "
                 f"import hc_progress; hc_progress.install({str(progress)!r}); "
+            )
+        if _wants_wall_progress(job):
+            # Phase 1bn, amendment A3 (opt-in, the manifest key "wall_progress"): the wall time
+            # of the progress (wall_progress.py). The lines of an earlier attempt of this run
+            # are removed first, and so is its GOMEA log (the log appends; the two files must
+            # have the same events)
+            wall = run_dir / "wall_progress.jsonl"
+            wall.unlink(missing_ok=True)
+            (run_dir / "events.jsonl").unlink(missing_ok=True)
+            lineage += (
+                f"sys.path.insert(0, {str(Path(__file__).resolve().parent)!r}); "
+                f"import wall_progress; wall_progress.install({str(wall)!r}); "
             )
         if seed_rec is not None and job["seed_spec"].get("reseed_after"):
             # a re-seed is never given less than the initial seeding was
@@ -768,6 +822,19 @@ def _run_one(job: dict) -> dict:
             # writing; the run went on (only on such an error, so a normal summary does not
             # change)
             summary["hc_progress_error"] = hook_error
+    if _wants_wall_progress(job):
+        # Phase 1bn, amendment A3 (opt-in, the manifest key "wall_progress"): the progress with
+        # the wall seconds, and the deme facts, from the lines of wall_progress.py and the GOMEA
+        # log
+        rows, fields = wall_progress_records(
+            run_dir / "wall_progress.jsonl", run_dir / "events.jsonl", n_train,
+            _scaled_target_var(run_dir / "train_scaled.csv"), n_evals=summary["n_evals"],
+            first_score=cands[0][0] if cands else None, first_train_nmse=first.get("train_nmse"))
+        write_progress_csv(run_dir / "progress.csv", rows, WALL_PROGRESS_FIELDS)
+        summary.update(fields)
+        wall_error = wall_progress_error(stderr_text)
+        if wall_error is not None:
+            summary["wall_progress_error"] = wall_error  # only on such an error
     if cpp:
         # Phase 1bn (opt-in, the manifest key "cpp_progress"): the per-deme progress from the
         # "Stats:" rows of the log, its check, and the values without the a + b*f fit
@@ -1750,6 +1817,201 @@ def cpp_progress_check(rows: list[dict], cands: list, scored: list[dict], n_eval
     return check
 
 
+# ---- Phase 1bn, amendment A3: the wall time of the progress of a pyMoses -a gomea run (the
+# manifest key "wall_progress")
+
+WALL_PROGRESS_FIELDS = ("evals", "seconds", "best_train_nmse", "point", "deme", "generation",
+                        "termination_reason", "best_raw")
+
+
+def _wants_wall_progress(job: dict) -> bool:
+    """Phase 1bn, amendment A3: whether a job gets the hook of `wall_progress.py` and the fields
+    of the module docstring (the manifest key "wall_progress", a pyMoses `-a gomea` arm, no seed
+    block). `expand` refuses the key for any other arm."""
+    return (bool(job.get("wall_progress")) and _is_pymoses(job["binary"])
+            and _opt_algo(job["argv"]) == "gomea" and not job.get("seed_spec"))
+
+
+def wall_progress_error(stderr: str | None) -> str | None:
+    """Phase 1bn, amendment A3: the first line of stderr that starts with
+    `wall_progress.ERROR_PREFIX` (the hook could not write its file and stopped writing), cut to
+    300 characters, or `None` when there is no such line."""
+    for line in (stderr or "").splitlines():
+        if line.startswith(WALL_PROGRESS_ERROR_PREFIX):
+            return line.strip()[:300]
+    return None
+
+
+def _walk_records(recs: list[tuple]) -> tuple[list[dict], list[tuple]]:
+    """Phase 1bn, amendment A3: the demes of a sequence of GOMEA records, with the rule of
+    `_deme_walk` (a deme starts at "invocation_start", or at a "generation" or "end" record
+    without an open deme; an "end" record closes it). `recs` are (type, record) pairs; a record
+    has the deme's evaluations so far in `requests` and, for "end", `termination_reason` and
+    `generations`. A pair of another type only gets a state. Returns the demes (`start`,
+    `requests`, `ended`, `reason`, `generations`, `generation_events`) and, for each pair, the
+    state after it: (the run's evaluations at a "generation" or "end" record, else None; the
+    number of the deme, from 1, or of the last closed deme; the evaluations of the closed
+    demes)."""
+    demes: list[dict] = []
+    state: list[tuple] = []
+    cur, offset = None, 0
+    for t, r in recs:
+        if t == "invocation_start" or (cur is None and t in ("generation", "end")):
+            if cur is not None:  # a deme without an "end" record
+                demes.append(cur)
+                offset += cur["requests"]
+            cur = {"start": offset, "requests": 0, "ended": False, "reason": None,
+                   "generations": None, "generation_events": 0}
+        at = None
+        if t in ("generation", "end"):
+            req = _count(r.get("requests"))
+            cur["requests"] = max(cur["requests"], req)
+            at = offset + req
+            if t == "generation":
+                cur["generation_events"] += 1
+            else:
+                g = r.get("generations")
+                cur.update(ended=True, reason=str(r.get("termination_reason")),
+                           generations=g if isinstance(g, int) and not isinstance(g, bool)
+                           else None)
+                demes.append(cur)
+                offset += cur["requests"]
+                cur = None
+        state.append((at, len(demes) + (cur is not None), offset))
+    if cur is not None:
+        demes.append(cur)
+    return demes, state
+
+
+def _event_recs(evs: list[dict]) -> list[tuple]:
+    """The records of a GOMEA log as the pairs of `_walk_records`."""
+    out = []
+    for e in evs:
+        led = e.get("ledger")
+        r = {"requests": led.get("requests") if isinstance(led, dict) else None}
+        if e.get("type") == "end":
+            r.update(termination_reason=e.get("termination_reason"),
+                     generations=e.get("generations"))
+        out.append((e.get("type"), r))
+    return out
+
+
+def deme_end_facts(events: Path) -> dict:
+    """Phase 1bn, amendment A3: from the GOMEA log, for the demes with evaluations (the demes of
+    `deme_summary`): `deme_end_reasons` (the count of each `termination_reason` of their "end"
+    events; a deme without an "end" event counts as "no_end_event"), `generations` (their sum)
+    and `generations_per_deme` (the `generations` of the "end" event, or the number of
+    "generation" events of a deme without one); and `demes_without_evals`."""
+    demes, _ = _walk_records(_event_recs(_read_events(events)))
+    reasons: dict[str, int] = {}
+    gens = []
+    for d in demes:
+        if d["requests"] <= 0:
+            continue
+        r = d["reason"] if d["ended"] else "no_end_event"
+        reasons[r] = reasons.get(r, 0) + 1
+        gens.append(d["generations"] if d["generations"] is not None
+                    else d["generation_events"])
+    return {"deme_end_reasons": dict(sorted(reasons.items())), "generations": sum(gens),
+            "generations_per_deme": gens,
+            "demes_without_evals": sum(d["requests"] <= 0 for d in demes)}
+
+
+def wall_progress_records(progress: Path, events: Path, n_train: int,
+                          var_scaled: float | None, n_evals: int | None = None,
+                          first_score: float | None = None,
+                          first_train_nmse: float | None = None) -> tuple[list[dict], dict]:
+    """Phase 1bn, amendment A3: the rows of `progress.csv` and the summary fields of a run with
+    the manifest key "wall_progress" (see the module docstring). `progress` is the file of
+    `wall_progress.py`, `events` the GOMEA log, `n_evals` the count of MOSES's output."""
+    lines = _read_events(progress)
+    t_boot = next((_real(x.get("t")) for x in lines if x.get("kind") == "boot"), None)
+    t_start = next((_real(x.get("t")) for x in lines if x.get("kind") == "moses_start"), None)
+    zero = t_start if t_start is not None else t_boot
+    # the values: the points of the GOMEA log with the rule of `anytime_records` (the trace of
+    # a deme when it has one, else its "generation" and "end" records)
+    walk = _deme_walk(_read_events(events))
+    traced = [d for d in walk if d["trace"] is not None]
+    untraced = [d for d in walk if d["trace"] is None and d["requests"] > 0]
+    source = ("trace" if not untraced else "mixed") if traced else "generations"
+    vals = sorted(p for d in walk for p in (d["trace"] if d["trace"] is not None
+                                             else d["points"]))
+    log_best = max((raw for _, raw in vals), default=None)
+
+    def best_at(e: int) -> float | None:
+        return max((raw for at, raw in vals if at <= e), default=None)
+
+    # the run's evaluations at each line: the GOMEA events with the rule of _deme_walk, and
+    # MOSES's own n_evals at the expansion lines
+    demes, state = _walk_records([(x.get("type") if x.get("kind") == "event" else None, x)
+                                  for x in lines])
+    rows: list[dict] = []
+    expansion_ok = True
+    for x, (at, k, closed) in zip(lines, state, strict=True):
+        kind = x.get("kind")
+        if kind == "event" and at is not None:
+            rows.append({"t": _real(x.get("t")), "evals": at, "point": x.get("type"),
+                         "deme": k, "generation": x.get("generation"),
+                         "termination_reason": x.get("termination_reason"),
+                         "best_raw": best_at(at)})
+        elif kind == "expansion":
+            e = _count(x.get("n_evals"))
+            expansion_ok = expansion_ok and e == closed
+            rows.append({"t": _real(x.get("t")), "evals": e, "point": "expansion", "deme": k,
+                         "generation": None, "termination_reason": None,
+                         "best_raw": best_at(e)})
+    for r in rows:
+        t = r.pop("t")
+        r["seconds"] = None if t is None or zero is None else round(t - zero, 6)
+        r["best_train_nmse"] = raw_to_train_nmse(r["best_raw"], n_train, var_scaled)
+    total = sum(d["requests"] for d in demes)
+    secs = [r["seconds"] for r in rows]
+    evals = [r["evals"] for r in rows]
+    raws = [r["best_raw"] for r in rows if r["best_raw"] is not None]
+    exp_rows = [r for r in rows if r["point"] == "expansion"]
+    first = raw_to_train_nmse(first_score, n_train, var_scaled)
+    check = {
+        "rule": "100 * (-raw / n_train) / var(y_scaled) of the best raw score of the points at "
+                "or before the evaluations",
+        "source": source,
+        "lines": len(lines),
+        "moses_start_found": t_start is not None,
+        "demes_match": ([(d["start"], d["requests"]) for d in demes]
+                        == [(d["start"], d["requests"]) for d in walk]),
+        "log_evals_total": total,
+        "log_evals_match_n_evals": None if n_evals is None else total == n_evals,
+        "expansions": len(exp_rows),
+        "expansion_evals_match": (bool(exp_rows) and expansion_ok
+                                  and (n_evals is None or exp_rows[-1]["evals"] == n_evals)),
+        "seconds_monotone": None not in secs and all(
+            a <= b for a, b in zip(secs, secs[1:], strict=False)),
+        "evals_monotone": all(a <= b for a, b in zip(evals, evals[1:], strict=False)),
+        "best_monotone": all(a <= b for a, b in zip(raws, raws[1:], strict=False)),
+        "log_best_raw": log_best,
+        "end_is_log_best": bool(rows) and rows[-1]["best_raw"] == log_best,
+        "first_score_train_nmse": first,
+        "first_train_nmse": first_train_nmse,
+        "conversion_rel_diff": _rel_diff(first, first_train_nmse),
+    }
+    check["pass"] = bool(rows) and all(check[k] is True for k in (
+        "moses_start_found", "demes_match", "log_evals_match_n_evals", "expansion_evals_match",
+        "seconds_monotone", "evals_monotone", "best_monotone", "end_is_log_best"))
+    fields = {
+        "actual_evals": n_evals if n_evals is not None else total,
+        "progress_points": len(rows),
+        "progress_source": source,
+        "progress_zero": ("moses_start" if t_start is not None
+                          else "boot" if t_boot is not None else None),
+        "moses_start_s": (None if t_start is None or t_boot is None
+                          else round(t_start - t_boot, 6)),
+        "progress_last_s": secs[-1] if secs else None,
+        "progress_check": check,
+        "demes": deme_summary(events),
+        **deme_end_facts(events),
+    }
+    return rows, fields
+
+
 def _is_pymoses(binary: str) -> bool:
     return Path(binary).parent.name == "bin" and Path(binary).name == "moses"
 
@@ -1896,6 +2158,26 @@ def expand(manifest: dict, out_root: Path, repo: Path) -> list[dict]:
                 raise ValueError(
                     f"arm {arm}: the manifest key hc_anytime needs a pyMoses -a hc arm (or -a "
                     f"hc-capped), got -a {algo} with the binary {a.get('binary')!r}")
+    wall_progress = manifest.get("wall_progress", False)  # Phase 1bn, amendment A3 (opt-in)
+    if not isinstance(wall_progress, bool):
+        raise ValueError(f"wall_progress must be true or false, got {wall_progress!r}")
+    if wall_progress:
+        # the hook needs pyMoses, and the evaluations of its lines need the runner's GOMEA log
+        # of -a gomea (every evaluation of each deme)
+        for arm, a in manifest["arms"].items():
+            if "linear" in a or "standalone" in a:
+                continue
+            argv = [str(x) for x in a.get("argv", [])]
+            algo = _opt_algo(argv)
+            if algo != "gomea" or not _is_pymoses(a.get("binary", "")):
+                raise ValueError(
+                    f"arm {arm}: the manifest key wall_progress needs a pyMoses -a gomea arm, "
+                    f"got -a {algo} with the binary {a.get('binary')!r}")
+            if (a.get("events", True) is not True or a.get("seed")
+                    or any(x == "--gomea-log" or x.startswith("--gomea-log=") for x in argv)):
+                raise ValueError(
+                    f"arm {arm}: the manifest key wall_progress needs the runner's GOMEA log "
+                    "(no \"events\": false, no own --gomea-log) and no seed block")
     cpp_progress = manifest.get("cpp_progress", False)  # Phase 1bn (opt-in)
     select_raw = manifest.get("select_raw", False)  # Phase 1bn, amendment A1 (opt-in)
     for key, val in (("cpp_progress", cpp_progress), ("select_raw", select_raw)):
@@ -1966,6 +2248,7 @@ def expand(manifest: dict, out_root: Path, repo: Path) -> list[dict]:
                         **({"hc_anytime": True} if hc_anytime else {}),
                         **({"cpp_progress": True} if cpp_progress else {}),
                         **({"select_raw": True} if select_raw else {}),
+                        **({"wall_progress": True} if wall_progress else {}),
                     }
                 )
     return jobs
