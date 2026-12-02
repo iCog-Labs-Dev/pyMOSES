@@ -874,3 +874,8 @@ user confirms it.
   GPG-NOLS-1000S (splits 1–10, against the part B partners, MOSES rescored without the fit). The
   user: "yes let's do that. Let's run both the GP-GOMEA with linearscaling at 20K and GP-GOMEA without
   one at the 1000s limit".
+* **Phase 1bn: Yacht removed from every comparison (2026-12-02, after the A2 results):** 8 of the 10
+  GPG-NOLS-1000S runs on Yacht went above the 4,096 MB limit. The agent offered a rerun of the 8 runs
+  at 6,144 MB; the user chose: "Just write the findings excluding the Yacth from every run so it's a
+  fair comparison for all." The pre-registered outputs with Yacht stay in `phase1bn-results/` and
+  `phase1bn-results/a2/`.
