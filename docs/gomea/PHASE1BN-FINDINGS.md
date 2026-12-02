@@ -4,7 +4,8 @@
 and 70 BASE-TLS runs from round 16. Every run did exactly 20,000 evaluations.
 **Amendment A2:** complete (2026-12-02). See the section "Amendment A2" below. Yacht is removed from
 every comparison there (the user's decision after 8 runs failed).
-**Protocol:** `PHASE1BN-PREREGISTRATION.md` with amendments A1 and A2. **Results:** `phase1bn-results/`,
+**Amendment A3:** complete (2026-12-02). BASE-TLS at 1,000 s, 60 runs, all ok. See "Amendment A3".
+**Protocol:** `PHASE1BN-PREREGISTRATION.md` with amendments A1, A2 and A3. **Results:** `phase1bn-results/`,
 raw runs in `../gomea-results/phase1bn/` (relative to the repository root).
 
 ## Why
@@ -187,6 +188,109 @@ Per dataset, GP-GOMEA against MOSES (ratio and verdict; 10 pairs each, Holm over
 * `phase1bn-results/a2-noyac/`: the results above, without Yacht (`contrasts.csv` with F1–F6,
   `medians.csv`), made by `tools/gomea/phase1bn_noyac_report.py`. That script reuses the phase's
   report code and first checks that, with Yacht kept, it gives the committed results exactly.
+
+## Amendment A3: BASE-TLS at 1,000 s
+
+**Question.** The user asked to compare BASE-TLS with GP-GOMEA at the same 1,000 s limit: "I want to
+see how far the computation goes for this one."
+
+* **BASE-TLS-1000S:** pyMoses with the round 16 BASE-TLS argv and a 1,000 s wall-time stop, on Air,
+  Con, EnC, EnH, Tow and Dow, splits 1–10. 60 runs on this machine (2026-12-02, 14:03–23:57), all
+  ok.
+* **Partners (no new runs):** GPG-LS-1000S (part B, GP-GOMEA with linear scaling) and GPG-NOLS-1000S
+  (amendment A2), the same splits.
+
+### Answer
+
+**At 1,000 s, BASE-TLS ties GP-GOMEA with linear scaling, with about 400 times fewer evaluations.**
+The tie hides a split: GP-GOMEA is better on Air and Con, and BASE-TLS is better on EnC, EnH and Dow.
+
+| Comparison (test NMSE, 5 datasets, 50 pairs) | Family | Ratio | A lower | B lower | Holm p | Verdict |
+|---|---|---|---|---|---|---|
+| BASE-TLS vs GP-GOMEA with LS | F7 | 0.941 | 28 | 22 | 0.24 | tie |
+| **BASE-TLS vs GP-GOMEA without LS** | F7 | 0.472 | 48 | 2 | 4.9e-9 | **better** |
+
+Per dataset, BASE-TLS against GP-GOMEA with LS (F8, 10 pairs each, Holm over 6):
+
+| Dataset | BASE-TLS | GP-GOMEA with LS | Ratio | BASE-TLS lower | Holm p | Verdict | Evaluations: BASE-TLS | Evaluations: GP-GOMEA |
+|---|---|---|---|---|---|---|---|---|
+| Air | 34.7 | 25.3 | 1.413 | 0 | 0.012 | worse | 26.0 thousand | 9.7 million |
+| Con | 23.6 | 17.4 | 1.392 | 0 | 0.012 | worse | 33.3 thousand | 13.8 million |
+| EnC | 4.37 | 5.70 | 0.707 | 10 | 0.012 | **better** | 42.3 thousand | 17.6 million |
+| EnH | 1.47 | 3.04 | 0.506 | 10 | 0.012 | **better** | 40.2 thousand | 17.6 million |
+| Tow | 11.4 | 12.5 | 0.914 | 8 | 0.037 | tie | 17.7 thousand | 4.4 million |
+| Dow | 15.7 | 21.4 | 0.720 | 10 | 0.012 | **better** | 38.3 thousand | 13.4 million |
+
+(Median test NMSE and median evaluations per run.)
+
+### How far the computation goes
+
+* **Evaluations:** BASE-TLS did 15.8–45.6 thousand evaluations in 1,000 s (pooled median 33.3
+  thousand). That is about 16–45 per second. GP-GOMEA with LS did a median of 13.8 million.
+* **Demes:** Air, Con, EnC and EnH used 2–5 demes with evaluations per run, and Tow used 1–2. On
+  Dow, each run used only 1 deme for the full 1,000 s. In 57 of the 60 runs, the last deme stopped at
+  the time limit. In the other 3, it ended by convergence or stagnation, and 2 of these runs then
+  started demes with no evaluations before the stop (EnH split 7: 5, Tow split 4: 2).
+* **Training error over time** (pooled over 5 datasets; the median best training NMSE, divided by
+  the final training NMSE of GP-GOMEA with LS on the same split):
+
+| Wall time (s) | 3 | 10 | 29 | 100 | 287 | 619 | 1,000 |
+|---|---|---|---|---|---|---|---|
+| BASE-TLS | 3.18 | 2.52 | 2.16 | 1.62 | 1.13 | 0.91 | 0.85 |
+| GP-GOMEA with LS | 2.10 | 1.71 | 1.38 | 1.11 | 1.03 | 1.00 | 1.00 |
+| GP-GOMEA without LS | 3.98 | 2.80 | 2.56 | 2.07 | 1.96 | 1.93 | 1.90 |
+
+* GP-GOMEA with LS is faster at the start. After about 300 s, its training error changes very
+  little.
+* BASE-TLS starts more slowly but continues to improve to the end. Its pooled median goes below
+  GP-GOMEA's at about 420 s and ends 15 % lower. From 619 s to 1,000 s it still fell by 7 %.
+* **Per evaluation**, BASE-TLS is much more efficient. At about 20,000 evaluations its value is 1.11
+  against 2.21 for GP-GOMEA with LS. GP-GOMEA reached the same level (1.20) only near 1 million
+  evaluations.
+
+### Medians (5 datasets pooled, 1,000 s)
+
+| Arm | Test NMSE | Training NMSE | Evaluations | Peak memory (MB) | Size (own node count) |
+|---|---|---|---|---|---|
+| BASE-TLS | 11.4 | 10.1 | 33.3 thousand | 638 | 77.5 |
+| GP-GOMEA with LS | 12.5 | 12.0 | 13.8 million | 795 | 31 |
+| GP-GOMEA without LS | 23.8 | 22.9 | 23.9 million | 1,594 | 31 |
+| MOSES (rescored) | 38.9 | 39.0 | 55 thousand | 570 | 198.5 |
+
+(The pooled medians fall on Tow's runs because the datasets differ in level. The tests use paired
+ratios.)
+
+### Observations (not tested)
+
+* **Lower training error does not give a lower test error here.** BASE-TLS ends with the lower
+  training error (pooled curve: 15 % lower), but the test result is a tie. On Air and Con, BASE-TLS
+  also has the higher training error (medians: Air 33.5 against 25.8, Con 21.5 against 15.5), so it
+  loses there in the search or the fit.
+* **A longer limit** would probably help BASE-TLS more than GP-GOMEA, because only BASE-TLS still
+  improves at 1,000 s. This is not measured.
+* **Size:** BASE-TLS's programs are larger than GP-GOMEA's (median 77.5 against 31 nodes; each tool
+  counts nodes in its own way).
+* **Memory:** BASE-TLS peaked at 302–1,183 MB per run, well below the 6,144 MB limit. Each run took
+  1,001–1,039 s of wall time.
+* **Tow:** BASE-TLS did fewer evaluations in 1,000 s (median 17.7 thousand) than the 20,000 of the
+  earlier runs.
+
+### Limits
+
+* **Time budgets depend on the machine and its load.** GP-GOMEA with LS (part B) ran 16 at a time.
+  GP-GOMEA without LS and BASE-TLS ran 2 at a time (Dow 1 at a time) at nice 19, beside the user's
+  work. The evaluation counts above show what each arm got.
+* **Training levels compare only roughly.** GP-GOMEA's training error uses its own split of train
+  plus validation. The test NMSE compares exactly.
+* **BASE-TLS fits a coefficient to each term.** GP-GOMEA's linear scaling fits only a + b·f. So the
+  result does not separate the search from the fit.
+* **Yacht is out**, as in amendment A2.
+
+### Files
+
+* `phase1bn-results/a3/`: `contrasts.csv` (F7, F8), `medians.csv`, `run_health.csv`,
+  `curves_by_dataset.json`, `curves_pooled.json`. Made by `tools/gomea/phase1bn_a3_report.py`.
+* Raw runs: `../gomea-results/phase1bn/phase1bn-base-1000s/`.
 
 ## Possible next steps (agent proposals, not decided)
 
