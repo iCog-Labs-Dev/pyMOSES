@@ -1,0 +1,59 @@
+{
+  "name": "server-round19-smoke",
+  "description": "Smoke test of the round-19 chain (a local rehearsal): limited pytest (tests/server, the tests of the contin moves, of the round 19 report and of the round 16 runner and report), the mux11 repro run, then the partners in miniature, so the smoke needs no round 16 results: smoke19-1bk (configs/gomea/server-smoke19-1bk: BASE-TLS and BASE-TLS-100K of round 16, old splits 1 and 2, 1,000 and 2,000 evaluations; 26 jobs); then 1bo with the STEP arms in miniature (configs/gomea/server-smoke19-1bo-a: the same three manifests, arms, flags, keys and spec as 1bo-a, old splits 1 and 2, 1,000 and 2,000 evaluations, a wall cap of 300 s; the spec reads the partners of smoke19-1bk; 40 jobs). The smoke never uses splits 81-90. No extension. Then smoke19b. Uses its own state dir, so it never marks real steps done.",
+  "state_dir": "server-run19-smoke",
+  "steps": [
+    {
+      "id": "S0",
+      "type": "check",
+      "pytest": {
+        "args": [
+          "tests/server",
+          "tests/gomea/test_const_moves.py",
+          "tests/gomea/test_round19_report.py",
+          "tests/gomea/test_round16_runner.py",
+          "tests/gomea/test_round16_report.py",
+          "tests/gomea/test_gomea_trace.py",
+          "tests/gomea/test_const_opt_during.py",
+          "tests/gomea/test_sr_eval_terms.py"
+        ]
+      },
+      "repro": {
+        "only": [
+          "1ae-mux11-GOMEA-s3001"
+        ]
+      }
+    },
+    {
+      "id": "smoke19-1bk",
+      "type": "phase",
+      "phase": "server-smoke19-1bk",
+      "requires": [
+        "datasets:Air,Con,Dow,EnC,EnH,Tow,Yac:1-2"
+      ],
+      "per_run_mb": 5120,
+      "manifest_per_run_mb": {
+        "sr-100K.json": 8192,
+        "sr-Dow.json": 8192
+      }
+    },
+    {
+      "id": "smoke19-1bo",
+      "type": "phase",
+      "phase": "server-smoke19-1bo",
+      "config_dir": "{repo}/configs/gomea/server-smoke19-1bo-a",
+      "requires": [
+        "datasets:Air,Con,Dow,EnC,EnH,Tow,Yac:1-2",
+        "summaries:server-smoke19-1bk/server-smoke19-1bk-sr:BASE-TLS:Air,Con,EnC,EnH,Tow,Yac:1-2",
+        "summaries:server-smoke19-1bk/server-smoke19-1bk-sr-100K:BASE-TLS-100K:Air,Con,EnC,EnH,Tow,Yac:1-2",
+        "summaries:server-smoke19-1bk/server-smoke19-1bk-sr-Dow:BASE-TLS:Dow:1-2"
+      ],
+      "per_run_mb": 5120,
+      "manifest_per_run_mb": {
+        "sr-100K.json": 8192,
+        "sr-Dow.json": 8192
+      }
+    }
+  ],
+  "then": "smoke19b"
+}

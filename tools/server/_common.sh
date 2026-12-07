@@ -1,5 +1,5 @@
 # Sourced by start.sh, stop.sh and status.sh: REPO, RES, PLAN, SD from
-# "--plan round|smoke|round2|smoke2|round3|smoke3|round4|smoke4|round5|smoke5|round6|smoke6|round7|smoke7|round8|smoke8|round9|smoke9|round10|smoke10|round11|smoke11|round12|smoke12|round13|smoke13|round14|smoke14|round15|smoke15|round15b|smoke15b|round16|smoke16|round16b|smoke16b|round17|smoke17|round17b|smoke17b|round18|smoke18|round18b|smoke18b|FILE" (default round; env PLAN
+# "--plan round|smoke|round2|smoke2|round3|smoke3|round4|smoke4|round5|smoke5|round6|smoke6|round7|smoke7|round8|smoke8|round9|smoke9|round10|smoke10|round11|smoke11|round12|smoke12|round13|smoke13|round14|smoke14|round15|smoke15|round15b|smoke15b|round16|smoke16|round16b|smoke16b|round17|smoke17|round17b|smoke17b|round18|smoke18|round18b|smoke18b|round19|smoke19|round19b|smoke19b|FILE" (default round; env PLAN
 # works too, e.g. PLAN=round2 or PLAN=tools/server/plan2.json).
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 RES=$REPO/../gomea-results
@@ -58,6 +58,10 @@ case "$PLAN_ARG" in
     smoke18) PLAN=$REPO/tools/server/plan18-smoke.json ;;
     round18b) PLAN=$REPO/tools/server/plan18b.json ;;
     smoke18b) PLAN=$REPO/tools/server/plan18b-smoke.json ;;
+    round19) PLAN=$REPO/tools/server/plan19.json ;;
+    smoke19) PLAN=$REPO/tools/server/plan19-smoke.json ;;
+    round19b) PLAN=$REPO/tools/server/plan19b.json ;;
+    smoke19b) PLAN=$REPO/tools/server/plan19b-smoke.json ;;
     *) PLAN=$(realpath "$PLAN_ARG") ;;
 esac
 [ -f "$PLAN" ] || { echo "no plan file $PLAN" >&2; exit 2; }

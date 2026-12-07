@@ -1,0 +1,23 @@
+{
+  "name": "server-round19b-2026-12",
+  "description": "The second plan of round 19 (SERVER-ROUND19-PREREGISTRATION.md; it starts by itself when round19 ends): phase 1bo with the full config (configs/gomea/phase1bo: the three manifests with all six arms). The runner keeps the 200 STEP runs of round19 (the same result directories) and runs the 200 MUT runs: TLS-MUT and TLS-MUT-TOL at 20,000, TLS-MUT-100K at 100,000 (the round 16 BASE-TLS argv with --const-opt-during mutate, and --const-opt-tolerance 1e-4 for TLS-MUT-TOL). The report covers all 400 runs and their 130 round 16 partners, with the families of the pre-registration. The same requirements as round19. Agent estimate: about 22-30 h. No S0 (round19 ran it on the same commit).",
+  "state_dir": "server-run19b",
+  "steps": [
+    {
+      "id": "phase1bo",
+      "type": "phase",
+      "phase": "phase1bo",
+      "requires": [
+        "datasets:Air,Con,Dow,EnC,EnH,Tow,Yac:81-90",
+        "summaries:phase1bk/phase1bk-sr:BASE-TLS:Air,Con,EnC,EnH,Tow,Yac:81-90",
+        "summaries:phase1bk/phase1bk-sr-100K:BASE-TLS-100K:Air,Con,EnC,EnH,Tow,Yac:81-90",
+        "summaries:phase1bk/phase1bk-sr-Dow:BASE-TLS:Dow:81-90"
+      ],
+      "per_run_mb": 5120,
+      "manifest_per_run_mb": {
+        "sr-100K.json": 8192,
+        "sr-Dow.json": 8192
+      }
+    }
+  ]
+}

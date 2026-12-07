@@ -1,0 +1,31 @@
+{
+  "name": "server-round19-2026-12",
+  "description": "SERVER-ROUND19-PREREGISTRATION.md, the first plan of two, split by arm (the rule of round 18; the estimate is more than 20 h for one plan): S0, then phase 1bo with the STEP arms only (configs/gomea/phase1bo-a: the full spec and the three manifests with the STEP arms; TLS-STEP and TLS-STEP-TOL at 20,000 evaluations per run, TLS-STEP-100K at 100,000; the round 16 BASE-TLS argv with --const-opt-during step, and --const-opt-tolerance 1e-4 for TLS-STEP-TOL; 6 datasets (Air, Con, EnC, EnH, Tow, Yac) at both budgets and Dow at 20,000 only; splits 81-90; 200 MOSES runs; an interim report). Three manifests: sr.json (5,120 MB), sr-Dow.json (8,192 MB) and sr-100K.json (8,192 MB): the round 16 BASE-TLS limits and wall cap of 36,000 s (11, 7 and 7 runs at a time). The partners do not run again: the report reads BASE-TLS of round 16 from ../gomea-results/phase1bk/ (spec key \"partners\"), and the step needs their 130 summaries (the \"summaries:\" requirements; else the step is skipped with the reason in the log). Agent estimate (before the smoke): the round about 300-390 CPU-h and about 45-60 h, so about 22-30 h for this plan with S0. No extension, no choice step, no adoption rule. Then round19b runs the MUT arms with the full config.",
+  "state_dir": "server-run19",
+  "steps": [
+    {
+      "id": "S0",
+      "type": "check",
+      "pytest": {},
+      "repro": {}
+    },
+    {
+      "id": "phase1bo",
+      "type": "phase",
+      "phase": "phase1bo",
+      "config_dir": "{repo}/configs/gomea/phase1bo-a",
+      "requires": [
+        "datasets:Air,Con,Dow,EnC,EnH,Tow,Yac:81-90",
+        "summaries:phase1bk/phase1bk-sr:BASE-TLS:Air,Con,EnC,EnH,Tow,Yac:81-90",
+        "summaries:phase1bk/phase1bk-sr-100K:BASE-TLS-100K:Air,Con,EnC,EnH,Tow,Yac:81-90",
+        "summaries:phase1bk/phase1bk-sr-Dow:BASE-TLS:Dow:81-90"
+      ],
+      "per_run_mb": 5120,
+      "manifest_per_run_mb": {
+        "sr-100K.json": 8192,
+        "sr-Dow.json": 8192
+      }
+    }
+  ],
+  "then": "round19b"
+}

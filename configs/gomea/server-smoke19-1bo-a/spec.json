@@ -1,0 +1,338 @@
+{
+  "phase": "smoke19-1bo",
+  "metrics": {
+    "Air": "test_nmse",
+    "Con": "test_nmse",
+    "Dow": "test_nmse",
+    "EnC": "test_nmse",
+    "EnH": "test_nmse",
+    "Tow": "test_nmse",
+    "Yac": "test_nmse"
+  },
+  "primary": [],
+  "extend": false,
+  "pooled_problems": [
+    "Air",
+    "Con",
+    "EnC",
+    "EnH",
+    "Tow",
+    "Yac"
+  ],
+  "partners": {
+    "dirs": [
+      "../gomea-results/server-smoke19-1bk/server-smoke19-1bk-sr",
+      "../gomea-results/server-smoke19-1bk/server-smoke19-1bk-sr-100K",
+      "../gomea-results/server-smoke19-1bk/server-smoke19-1bk-sr-Dow"
+    ],
+    "pairs": {
+      "TLS-STEP": "BASE-TLS",
+      "TLS-MUT": "BASE-TLS",
+      "TLS-STEP-TOL": "BASE-TLS",
+      "TLS-MUT-TOL": "BASE-TLS",
+      "TLS-STEP-100K": "BASE-TLS-100K",
+      "TLS-MUT-100K": "BASE-TLS-100K"
+    }
+  },
+  "contrast_families": [
+    {
+      "name": "P",
+      "role": "primary",
+      "contrasts": [
+        [
+          "step-vs-basetls",
+          "TLS-STEP",
+          "BASE-TLS",
+          "test_nmse"
+        ],
+        [
+          "step100k-vs-basetls100k",
+          "TLS-STEP-100K",
+          "BASE-TLS-100K",
+          "test_nmse"
+        ],
+        [
+          "mut-vs-basetls",
+          "TLS-MUT",
+          "BASE-TLS",
+          "test_nmse"
+        ],
+        [
+          "mut100k-vs-basetls100k",
+          "TLS-MUT-100K",
+          "BASE-TLS-100K",
+          "test_nmse"
+        ]
+      ]
+    },
+    {
+      "name": "T",
+      "role": "secondary",
+      "contrasts": [
+        [
+          "steptol-vs-basetls",
+          "TLS-STEP-TOL",
+          "BASE-TLS",
+          "test_nmse"
+        ],
+        [
+          "muttol-vs-basetls",
+          "TLS-MUT-TOL",
+          "BASE-TLS",
+          "test_nmse"
+        ]
+      ]
+    },
+    {
+      "name": "S",
+      "role": "secondary",
+      "contrasts": [
+        [
+          "step-vs-basetls-train",
+          "TLS-STEP",
+          "BASE-TLS",
+          "train_nmse"
+        ],
+        [
+          "step-vs-basetls-size",
+          "TLS-STEP",
+          "BASE-TLS",
+          "program_size"
+        ],
+        [
+          "step-vs-basetls-cpu",
+          "TLS-STEP",
+          "BASE-TLS",
+          "cpu_s"
+        ],
+        [
+          "step100k-vs-basetls100k-train",
+          "TLS-STEP-100K",
+          "BASE-TLS-100K",
+          "train_nmse"
+        ],
+        [
+          "step100k-vs-basetls100k-size",
+          "TLS-STEP-100K",
+          "BASE-TLS-100K",
+          "program_size"
+        ],
+        [
+          "step100k-vs-basetls100k-cpu",
+          "TLS-STEP-100K",
+          "BASE-TLS-100K",
+          "cpu_s"
+        ],
+        [
+          "mut-vs-basetls-train",
+          "TLS-MUT",
+          "BASE-TLS",
+          "train_nmse"
+        ],
+        [
+          "mut-vs-basetls-size",
+          "TLS-MUT",
+          "BASE-TLS",
+          "program_size"
+        ],
+        [
+          "mut-vs-basetls-cpu",
+          "TLS-MUT",
+          "BASE-TLS",
+          "cpu_s"
+        ],
+        [
+          "mut100k-vs-basetls100k-train",
+          "TLS-MUT-100K",
+          "BASE-TLS-100K",
+          "train_nmse"
+        ],
+        [
+          "mut100k-vs-basetls100k-size",
+          "TLS-MUT-100K",
+          "BASE-TLS-100K",
+          "program_size"
+        ],
+        [
+          "mut100k-vs-basetls100k-cpu",
+          "TLS-MUT-100K",
+          "BASE-TLS-100K",
+          "cpu_s"
+        ],
+        [
+          "steptol-vs-basetls-train",
+          "TLS-STEP-TOL",
+          "BASE-TLS",
+          "train_nmse"
+        ],
+        [
+          "steptol-vs-basetls-size",
+          "TLS-STEP-TOL",
+          "BASE-TLS",
+          "program_size"
+        ],
+        [
+          "steptol-vs-basetls-cpu",
+          "TLS-STEP-TOL",
+          "BASE-TLS",
+          "cpu_s"
+        ],
+        [
+          "muttol-vs-basetls-train",
+          "TLS-MUT-TOL",
+          "BASE-TLS",
+          "train_nmse"
+        ],
+        [
+          "muttol-vs-basetls-size",
+          "TLS-MUT-TOL",
+          "BASE-TLS",
+          "program_size"
+        ],
+        [
+          "muttol-vs-basetls-cpu",
+          "TLS-MUT-TOL",
+          "BASE-TLS",
+          "cpu_s"
+        ],
+        [
+          "step-vs-mut",
+          "TLS-STEP",
+          "TLS-MUT",
+          "test_nmse"
+        ],
+        [
+          "step100k-vs-mut100k",
+          "TLS-STEP-100K",
+          "TLS-MUT-100K",
+          "test_nmse"
+        ],
+        [
+          "steptol-vs-step",
+          "TLS-STEP-TOL",
+          "TLS-STEP",
+          "test_nmse"
+        ],
+        [
+          "steptol-vs-step-size",
+          "TLS-STEP-TOL",
+          "TLS-STEP",
+          "program_size"
+        ],
+        [
+          "steptol-vs-step-cpu",
+          "TLS-STEP-TOL",
+          "TLS-STEP",
+          "cpu_s"
+        ],
+        [
+          "muttol-vs-mut",
+          "TLS-MUT-TOL",
+          "TLS-MUT",
+          "test_nmse"
+        ],
+        [
+          "muttol-vs-mut-size",
+          "TLS-MUT-TOL",
+          "TLS-MUT",
+          "program_size"
+        ],
+        [
+          "muttol-vs-mut-cpu",
+          "TLS-MUT-TOL",
+          "TLS-MUT",
+          "cpu_s"
+        ]
+      ]
+    },
+    {
+      "name": "D",
+      "role": "descriptive",
+      "per_dataset": true,
+      "contrasts": [
+        [
+          "step-vs-basetls",
+          "TLS-STEP",
+          "BASE-TLS",
+          "test_nmse"
+        ],
+        [
+          "step100k-vs-basetls100k",
+          "TLS-STEP-100K",
+          "BASE-TLS-100K",
+          "test_nmse"
+        ],
+        [
+          "mut-vs-basetls",
+          "TLS-MUT",
+          "BASE-TLS",
+          "test_nmse"
+        ],
+        [
+          "mut100k-vs-basetls100k",
+          "TLS-MUT-100K",
+          "BASE-TLS-100K",
+          "test_nmse"
+        ],
+        [
+          "steptol-vs-basetls",
+          "TLS-STEP-TOL",
+          "BASE-TLS",
+          "test_nmse"
+        ],
+        [
+          "muttol-vs-basetls",
+          "TLS-MUT-TOL",
+          "BASE-TLS",
+          "test_nmse"
+        ]
+      ]
+    },
+    {
+      "name": "DD",
+      "role": "descriptive",
+      "per_dataset": true,
+      "problems": [
+        "Dow"
+      ],
+      "contrasts": [
+        [
+          "dow-step-vs-basetls",
+          "TLS-STEP",
+          "BASE-TLS",
+          "test_nmse"
+        ],
+        [
+          "dow-mut-vs-basetls",
+          "TLS-MUT",
+          "BASE-TLS",
+          "test_nmse"
+        ],
+        [
+          "dow-steptol-vs-basetls",
+          "TLS-STEP-TOL",
+          "BASE-TLS",
+          "test_nmse"
+        ],
+        [
+          "dow-muttol-vs-basetls",
+          "TLS-MUT-TOL",
+          "BASE-TLS",
+          "test_nmse"
+        ]
+      ]
+    }
+  ],
+  "anytime_ratios": {
+    "TLS-STEP": "BASE-TLS",
+    "TLS-MUT": "BASE-TLS",
+    "TLS-STEP-TOL": "BASE-TLS",
+    "TLS-MUT-TOL": "BASE-TLS",
+    "TLS-STEP-100K": "BASE-TLS-100K",
+    "TLS-MUT-100K": "BASE-TLS-100K"
+  },
+  "deme_table": true,
+  "moves_table": true,
+  "size_terms": true,
+  "run_table": true
+}

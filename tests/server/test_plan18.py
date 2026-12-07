@@ -624,7 +624,8 @@ def test_plan_names_resolve(name, plan, chain_files):
 @pytest.mark.parametrize("script", ["_common.sh", "start.sh", "stop.sh", "status.sh",
                                     "install_autostart.sh"])
 def test_help_text_names_the_plans(script):
-    assert "round17b|smoke17b|round18|smoke18|round18b|smoke18b|FILE" in (
+    # server round 19 adds its plan names after these (test_plan19.py), so no "|FILE" here
+    assert "round17b|smoke17b|round18|smoke18|round18b|smoke18b" in (
         SERVER / script).read_text()
 
 
