@@ -32,6 +32,17 @@ of RV generations, the sums of the RV counters over the runs (`RV_SUMS`), and th
 RV evaluations that improved (`improving_share`) and that were kept by p_accept
 (`kept_p_share`).
 
+**Server round 19 (1bo): the spec key `"moves_table": true`**: OUT_DIR/moves.csv
+(`MOVE_FIELDS`), for each problem and arm that has runs with a `const_opt_moves` record (the
+contin moves `--const-opt-during step` or `mutate`), then for each such arm over all problems:
+the runs, the runs with a record, the median and the maximum `move_share` (the move
+evaluations as a share of the run's evaluations), the largest share of one deme
+(`max_deme_share`), the median number of move calls, the sums of the counters over the runs
+(`MOVE_SUMS`), the share of the attempts that were kept (`kept_share`), the share of the calls
+that returned a better genotype (`improved_share`) and, for `step`, the mean path length of the
+kept moves (`path_length_mean`, from the summed `path_lengths`). Without the key the report does
+not change.
+
 **Server round 17 (1bl):** with the spec key `"pooled_problems"` (checked by
 `linkage_report.check_spec`), the rows "pooled" of the three tables pool these problems only;
 the rows of each problem do not change. Without the key the tables do not change.
@@ -78,6 +89,10 @@ RV_SUMS = ("rv_evals", "improving", "kept_p", "rejected", "ams1_evals", "ams1_im
 RV_FIELDS = ("problem", "arm", "runs", "with_rv", "median_rv_evals", "median_rv_share",
              "max_rv_share", "median_rv_generations", *RV_SUMS, "improving_share",
              "kept_p_share")
+MOVE_SUMS = ("calls", "attempts", "kept", "evals", "improved", "capped", "budget")
+MOVE_FIELDS = ("problem", "arm", "runs", "with_moves", "median_move_share", "max_move_share",
+               "max_deme_share", "median_calls", *MOVE_SUMS, "kept_share", "improved_share",
+               "path_length_mean")  # server round 19
 ERROR_FIELDS = ("problem", "arm", "seed", "run_id", "status", "n_evals", "log_evals_total",
                 "hc_progress_error")  # server round 17 (the RV16 review of round 17, G1)
 
@@ -89,7 +104,7 @@ def check_spec(spec: dict) -> str | None:
     if ref is not None and (not isinstance(ref, dict) or not ref or not all(
             isinstance(k, str) and isinstance(v, str) for k, v in ref.items())):
         return f"bad anytime_ratios {ref!r} (want {{arm: reference arm}})"
-    for k in ("deme_table", "rv_table"):
+    for k in ("deme_table", "rv_table", "moves_table"):
         if k in spec and not isinstance(spec[k], bool):
             return f"spec key {k!r} must be true or false, got {spec[k]!r}"
     return None
@@ -198,6 +213,41 @@ def _rv_row(problem: str, arm: str, v: list[dict]) -> dict:
     return row
 
 
+def _moves_row(problem: str, arm: str, v: list[dict]) -> dict:
+    """Server round 19: one row of moves.csv (see the module docstring)."""
+    recs = [s["const_opt_moves"] for s in v if isinstance(s.get("const_opt_moves"), dict)]
+
+    def _num(x):
+        return x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
+
+    row = {
+        "problem": problem, "arm": arm, "runs": len(v), "with_moves": len(recs),
+        "median_move_share": _med(_num(r.get("move_share")) for r in recs),
+        "max_move_share": max((r["move_share"] for r in recs
+                               if _num(r.get("move_share")) is not None), default=None),
+        "max_deme_share": max((r["max_deme_share"] for r in recs
+                               if _num(r.get("max_deme_share")) is not None), default=None),
+        "median_calls": _med(_num(r.get("calls")) for r in recs),
+    }
+    row.update({k: sum(int(r.get(k) or 0) for r in recs) for k in MOVE_SUMS})
+    row["kept_share"] = row["kept"] / row["attempts"] if row["attempts"] else None
+    row["improved_share"] = row["improved"] / row["calls"] if row["calls"] else None
+    hist: dict[int, int] = {}
+    for r in recs:
+        for k, n in (r.get("path_lengths") or {}).items():
+            hist[int(k)] = hist.get(int(k), 0) + int(n)
+    total = sum(hist.values())
+    row["path_length_mean"] = sum(k * n for k, n in hist.items()) / total if total else None
+    return row
+
+
+def moves_rows(runs: dict, problems: list[str],
+               pooled_problems: list[str] | None = None) -> list[dict]:
+    """Server round 19: the rows of moves.csv."""
+    return [_moves_row(p, arm, v) for p, arm, v in _by_arm(runs, problems, pooled_problems)
+            if any(isinstance(s.get("const_opt_moves"), dict) for s in v)]
+
+
 def _by_arm(runs: dict, problems: list[str], pooled_problems: list[str] | None = None):
     """(problem, arm, summaries) for each problem and arm, then ("pooled", arm, summaries) over
     `pooled_problems` (server round 17; default: all `problems`)."""
@@ -258,6 +308,10 @@ def write_tables(spec: dict, runs: dict, problems: list[str], out: Path, write_c
         rows = rv_rows(runs, problems, spec.get("pooled_problems"))
         write_csv(out / "rv.csv", rows, list(RV_FIELDS))
         print(json.dumps({"rv_rows": len(rows)}))
+    if spec.get("moves_table"):  # server round 19
+        rows = moves_rows(runs, problems, spec.get("pooled_problems"))
+        write_csv(out / "moves.csv", rows, list(MOVE_FIELDS))
+        print(json.dumps({"moves_rows": len(rows)}))
     cut = error_rows(runs, problems)
     if cut:  # G1: only then, so the output for runs without the key does not change
         write_csv(out / "hc_progress_errors.csv", cut, list(ERROR_FIELDS))

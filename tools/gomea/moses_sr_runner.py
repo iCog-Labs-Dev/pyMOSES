@@ -123,6 +123,16 @@ give `const_opt` (LM calls, guard rejections) and the deme columns of `phase_rep
 (server round 13) the log ends with one "lexicase" event, which the summary copies as
 `lexicase` (`lexicase_summary`).
 
+**Server round 19 (`SERVER-ROUND19-PREREGISTRATION.md`; a new field only).** `const_opt_moves`
+(`moves_summary`): when the GOMEA log has "end" events with a `const_opt_moves` record (the
+contin moves `--const-opt-during step` or `mutate`), the move totals of the run: `mode`,
+`tolerance`, `share`, `demes` (the demes with a record), the counters of `MOVE_COUNTERS` summed
+over the demes (`calls`, `attempts`, `kept`, `evals`, `improved`, `capped`, `budget`),
+`move_share` (`evals` / `n_evals`), `max_deme_share` (the largest share of the move evaluations
+in the evaluations of one deme) and, for `step`, `path_lengths` (the path length of the new code
+of each kept move, summed) and `path_length_mean`. Without a record the summary has no
+`const_opt_moves` key.
+
 **Server round 16 (the budget round; `SERVER-ROUND16-PREREGISTRATION.md`; new fields only, the
 other values do not change).**
 
@@ -791,6 +801,9 @@ def _run_one(job: dict) -> dict:
     rv = rv_summary(run_dir / "events.jsonl", summary["n_evals"])
     if rv is not None:
         summary["rv"] = rv  # server round 16 (absent without the RV option)
+    moves = moves_summary(run_dir / "events.jsonl", summary["n_evals"])
+    if moves is not None:
+        summary["const_opt_moves"] = moves  # server round 19 (absent without the moves)
     digest = init_digest(run_dir / "events.jsonl")
     if digest is not None:
         summary["init_genotypes_sha256"] = digest  # server round 16 (absent without the trace)
@@ -1289,6 +1302,43 @@ def rv_summary(events: Path, n_evals: int | None) -> dict | None:
     out["converged_by"] = conv
     out["nis_max_seen"] = max(_count(r.get("nis_max_seen")) for r in ends)
     out.update({k: math.fsum(_real(r.get(k)) or 0.0 for r in ends) for k in RV_TIMES})
+    return out
+
+
+# Server round 19: the counters of the `const_opt_moves` record of a deme's "end" event
+# (`pymoses.gomea.const_moves.new_move_record`), summed over the demes. A missing counter
+# counts 0.
+MOVE_COUNTERS = ("calls", "attempts", "kept", "evals", "improved", "capped", "budget")
+
+
+def moves_summary(events: Path, n_evals: int | None) -> dict | None:
+    """Server round 19: the move totals of a run from its GOMEA log (see the module
+    docstring), or `None` when no "end" event has a `const_opt_moves` record (the moves are
+    off)."""
+    evs = _read_events(events)
+    ends = [e for e in evs if e.get("type") == "end" and isinstance(e.get("const_opt_moves"), dict)]
+    if not ends:
+        return None
+    recs = [e["const_opt_moves"] for e in ends]
+    out: dict = {"mode": recs[0].get("mode"), "tolerance": recs[0].get("tolerance"),
+                 "share": recs[0].get("share"), "demes": len(recs)}
+    out.update({k: sum(_count(r.get(k)) for r in recs) for k in MOVE_COUNTERS})
+    out["move_share"] = out["evals"] / n_evals if n_evals else None
+    shares = [
+        _count(e["const_opt_moves"].get("evals")) / _count(e.get("ledger", {}).get("requests"))
+        for e in ends if _count(e.get("ledger", {}).get("requests")) > 0
+    ]
+    out["max_deme_share"] = max(shares) if shares else None
+    if out["mode"] == "step":
+        hist: dict[str, int] = {}
+        for r in recs:
+            for k, v in (r.get("path_lengths") or {}).items():
+                hist[str(k)] = hist.get(str(k), 0) + _count(v)
+        out["path_lengths"] = dict(sorted(hist.items(), key=lambda kv: int(kv[0])))
+        n = sum(hist.values())
+        out["path_length_mean"] = (
+            sum(int(k) * v for k, v in hist.items()) / n if n else None
+        )
     return out
 
 

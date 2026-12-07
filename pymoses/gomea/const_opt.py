@@ -58,8 +58,9 @@ from pymoses.util.rng import MT19937RandGen
 CONST_OPT_MODES = ("none", "lm", "mutate", "polish")
 CONST_OPT_GUARDS = ("none", "val")
 # NOT A PORT, server round 12 (``--const-opt-during``): ``none`` (off) or ``elite`` (LM on
-# each offspring that becomes a new deme best, during the search).
-CONST_OPT_DURING_MODES = ("none", "elite")
+# each offspring that becomes a new deme best, during the search). NOT A PORT, server round 19:
+# ``step`` and ``mutate`` (the contin moves on each new deme best, ``const_moves``).
+CONST_OPT_DURING_MODES = ("none", "elite", "step", "mutate")
 # NOT A PORT, server round 13 (BASE-PS, ``--const-opt-pole-check``): ``none`` (off) or
 # ``box`` (the pole check after LM, ``pole_check``). Server round 14 (NP-LMR-PSR) adds
 # ``box-rel``: the probes and the charges of ``box``, with a relative size rule

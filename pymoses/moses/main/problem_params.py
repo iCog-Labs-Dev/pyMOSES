@@ -761,11 +761,40 @@ _PORT_OPTIONS = (
         "const_opt_during",
         str,
         "none",
-        "with -a gomea --const-opt lm --gomea-contin copy: none; elite (during the "
-        "search, LM on each offspring that becomes a new deme best, on the "
+        "with -a gomea --gomea-contin copy: none; elite (with --const-opt lm: during "
+        "the search, LM on each offspring that becomes a new deme best, on the "
         "non-zero constants of its unreduced program; the tuned constants go back "
         "into its genes, kept if not worse in the deme; each pass counts and obeys "
-        "the deme cap). Not with --const-opt-top-k. Default none.",
+        "the deme cap; not with --const-opt-top-k); step (with --const-opt none: on "
+        "each new deme best, a first-improvement walk over the distance-1 contin "
+        "neighbours of the classic neighbourhood of its active contin genes whose "
+        "code is not 0, genes in a random order, a move kept only if strictly "
+        "better in the deme, the walk starts again after each kept move); mutate "
+        "(with --const-opt none: on each new deme best, one Gaussian change to each "
+        "active constant in turn, kept if not worse in the deme). step and mutate "
+        "use at most --const-opt-move-share of the evaluations of each deme; each "
+        "evaluation counts and obeys the deme cap. Default none.",
+    ),
+    # NOT A PORT, server round 19 (off by default: a default run is unchanged).
+    (
+        "--const-opt-tolerance",
+        "const_opt_tolerance",
+        float,
+        0.0,
+        "with --const-opt-during step or mutate: TOL in [0, 1). A move is kept if "
+        "its deme fitness is at least the current one minus TOL times its "
+        "absolute value; the move returns the best genotype it saw, and step "
+        "visits no genotype twice. 0 = the strict rules (step: strictly better; "
+        "mutate: not worse). Default 0.",
+    ),
+    (
+        "--const-opt-move-share",
+        "const_opt_move_share",
+        float,
+        0.1,
+        "with --const-opt-during step or mutate: in each deme, a move evaluation "
+        "runs only if the move evaluations of the deme stay at most this share of "
+        "all its evaluations, in (0, 1]. Default 0.1.",
     ),
     # NOT A PORT, server round 13, BASE-PS (off by default: a default run is unchanged).
     # Server round 14 (NP-LMR-PSR) adds box-rel.
@@ -801,7 +830,8 @@ _GOMEA_LONG_DEME_RULE_CHOICES = ("top", "random")
 _GOMEA_KNOB_SELECT_CHOICES = ("explore", "static", "random")
 _CONST_OPT_CHOICES = ("none", "lm", "mutate", "polish")
 _CONST_OPT_GUARD_CHOICES = ("none", "val")
-_CONST_OPT_DURING_CHOICES = ("none", "elite")  # server round 12
+_CONST_OPT_DURING_CHOICES = ("none", "elite", "step", "mutate")  # server rounds 12 and 19
+_CONST_OPT_MOVES = ("step", "mutate")  # NOT A PORT, server round 19
 _CONST_OPT_POLE_CHECK_CHOICES = ("none", "box", "box-rel")  # server rounds 13 and 14
 _GOMEA_KNOB_RANK0_CHOICES = ("contrast", "entropy", "random")
 
@@ -864,6 +894,8 @@ def _gomea_params_from_args(args: argparse.Namespace) -> gomea_parameters:
     v["const_opt_top_k"] = getattr(args, "const_opt_top_k", 0)  # server round 12
     v["const_opt_during"] = getattr(args, "const_opt_during", "none")  # server round 12
     v["const_opt_pole_check"] = getattr(args, "const_opt_pole_check", "none")  # round 13
+    v["const_opt_tolerance"] = getattr(args, "const_opt_tolerance", 0.0)  # round 19
+    v["const_opt_move_share"] = getattr(args, "const_opt_move_share", 0.1)  # round 19
     if v["gomea_fos"] not in _GOMEA_FOS_CHOICES:
         raise ValueError(
             f"--gomea-fos {v['gomea_fos']} is not recognized. "
@@ -989,6 +1021,11 @@ def _gomea_params_from_args(args: argparse.Namespace) -> gomea_parameters:
         log_best_genes=bool(v["gomea_log_best_genes"]),
         # NOT A PORT, backlog 15.4 (D1b): the new value of a contin gene in the sampler start
         contin_start=v["gomea_contin_start"],
+        # NOT A PORT, server round 19: the contin moves; their streams come from the run seed
+        # (-r), not from the global generator
+        const_opt_tolerance=v["const_opt_tolerance"],
+        const_opt_move_share=v["const_opt_move_share"],
+        const_opt_move_seed=getattr(args, "rand_seed", 0),
         # server round 6: read only by --gomea-pop-size dynamic
         hc_fraction_of_nn=getattr(args, "hc_frac_of_nn", 2.0),
         hc_max_nn_evals=getattr(args, "hc_max_nn", 20000),
@@ -1050,9 +1087,28 @@ def _check_const_opt(v: dict, opt_algo: str | None) -> None:
             f"--const-opt-during {during} is not recognized. "
             f"Supported: {', '.join(_CONST_OPT_DURING_CHOICES)}."
         )
-    if during != "none" and mode != "lm":
+    if during == "elite" and mode != "lm":
         raise ValueError(
             f"--const-opt-during {during} needs --const-opt lm, got --const-opt {mode}"
+        )
+    # NOT A PORT, server round 19: the contin moves step and mutate
+    if during in _CONST_OPT_MOVES and mode != "none":
+        raise ValueError(
+            f"--const-opt-during {during} needs --const-opt none, got --const-opt {mode}"
+        )
+    tol = v["const_opt_tolerance"]
+    if not (math.isfinite(tol) and 0.0 <= tol < 1.0):
+        raise ValueError(f"--const-opt-tolerance must be in [0, 1), got {tol}")
+    if tol != 0.0 and during not in _CONST_OPT_MOVES:
+        raise ValueError(
+            f"--const-opt-tolerance needs --const-opt-during step or mutate, got {during}"
+        )
+    share = v["const_opt_move_share"]
+    if not (math.isfinite(share) and 0.0 < share <= 1.0):
+        raise ValueError(f"--const-opt-move-share must be in (0, 1], got {share}")
+    if share != 0.1 and during not in _CONST_OPT_MOVES:
+        raise ValueError(
+            f"--const-opt-move-share needs --const-opt-during step or mutate, got {during}"
         )
     if during != "none" and opt_algo != "gomea":
         raise ValueError(f"--const-opt-during {during} needs -a gomea, got -a {opt_algo}")
@@ -1948,7 +2004,9 @@ class problem_params:
             if getattr(args, "const_opt_top_k", 0) > 0:
                 raise ValueError("--linear-scaling terms does not support --const-opt-top-k > 0")
             during = getattr(args, "const_opt_during", "none")
-            if during != "none":
+            # server round 19: the contin moves score each trial with the scorer, which fits
+            # the per-term weights again for each program
+            if during not in ("none", "step", "mutate"):
                 raise ValueError(
                     f"--linear-scaling terms does not support --const-opt-during {during}"
                 )

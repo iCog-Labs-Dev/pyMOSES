@@ -27,6 +27,12 @@ from collections.abc import Hashable, Sequence
 from fractions import Fraction
 
 from pymoses.gomea.best_genes import best_genes_record, scorer_fit
+from pymoses.gomea.const_moves import (
+    MOVE_MODES,
+    MOVE_SHARE_DEFAULT,
+    ContinMover,
+    MoveStreams,
+)
 from pymoses.gomea.const_opt import (
     CONST_OPT_DURING_MODES,
     CONST_OPT_GUARDS,
@@ -333,7 +339,21 @@ class gomea_parameters:
     bit for bit. ``"wide"`` needs ``init_mode`` ``"sampler"`` and ``contin`` ``"copy"``; the
     CLI also refuses it without ``-a gomea``, and ``hc_gomea_optimization`` refuses it (its
     seeded start does not use ``build_population``). With ``"wide"`` the "init" event gets
-    ``contin_start``."""
+    ``contin_start``.
+
+    NOT A PORT, server round 19 (TLS-STEP and TLS-MUT; off by default, and then left out of
+    ``as_dict``): ``const_opt_during`` ``"step"`` or ``"mutate"`` runs a contin move on each
+    GOM offspring that is a new deme best (the trigger of ``"elite"``;
+    ``pymoses.gomea.const_moves.ContinMover``). ``"step"`` is a first-improvement walk over
+    the distance-1 classic contin neighbours of the active contin genes whose code is not 0;
+    ``"mutate"`` is the Gaussian pass of ``const_opt`` ``"mutate"``. ``const_opt_tolerance``
+    (0 = the strict rules) is the tolerance of the keep rule, and ``const_opt_move_share``
+    (default 0.1) the largest share of a deme's evaluations that the moves may use. The move
+    stream of each deme comes from ``const_opt_move_seed`` (the run seed, ``-r``), not from
+    ``randGen()``. Both moves need ``contin`` ``"copy"`` and ``const_opt`` ``"none"``. The three
+    options are left out of ``as_dict`` unless the move is on. The CLI also refuses the moves
+    without ``-a gomea``, and ``hc_gomea_optimization`` and ``hc_lm_optimization`` refuse
+    them."""
 
     def __init__(
         self,
@@ -383,6 +403,9 @@ class gomea_parameters:
         trace: bool = False,
         log_best_genes: bool = False,
         contin_start: str = "step",
+        const_opt_tolerance: float = 0.0,
+        const_opt_move_share: float = MOVE_SHARE_DEFAULT,
+        const_opt_move_seed: int = 0,
     ) -> None:
         if pop_size == DYNAMIC_POP_SIZE:
             if pop_fraction > 0:
@@ -496,7 +519,19 @@ class gomea_parameters:
                 f"const_opt_during must be one of {CONST_OPT_DURING_MODES}, "
                 f"got {const_opt_during!r}"
             )
-        if const_opt_during != "none":
+        if const_opt_during in MOVE_MODES:
+            # NOT A PORT, server round 19: the contin moves (``const_moves``).
+            if const_opt != "none":
+                raise ValueError(
+                    f"const_opt_during {const_opt_during!r} needs const_opt 'none', "
+                    f"got {const_opt!r}"
+                )
+            if contin != "copy":
+                raise ValueError(
+                    f"const_opt_during {const_opt_during!r} needs contin 'copy' "
+                    "(constants as genes)"
+                )
+        elif const_opt_during != "none":
             if const_opt != "lm":
                 raise ValueError("const_opt_during 'elite' needs const_opt 'lm'")
             if contin != "copy":
@@ -554,6 +589,28 @@ class gomea_parameters:
             )
         if contin_start == "wide" and contin != "copy":
             raise ValueError(f"contin_start 'wide' needs contin 'copy', got {contin!r}")
+        # NOT A PORT, server round 19: the tolerance and the cap of the contin moves.
+        if (isinstance(const_opt_tolerance, bool)
+                or not isinstance(const_opt_tolerance, (int, float))
+                or not (0.0 <= const_opt_tolerance < 1.0)):
+            raise ValueError(
+                f"const_opt_tolerance must be a number in [0, 1), got {const_opt_tolerance!r}"
+            )
+        if (isinstance(const_opt_move_share, bool)
+                or not isinstance(const_opt_move_share, (int, float))
+                or not (0.0 < const_opt_move_share <= 1.0)):
+            raise ValueError(
+                f"const_opt_move_share must be a number in (0, 1], got {const_opt_move_share!r}"
+            )
+        if const_opt_during not in MOVE_MODES:
+            if const_opt_tolerance != 0:
+                raise ValueError("const_opt_tolerance needs const_opt_during 'step' or 'mutate'")
+            if const_opt_move_share != MOVE_SHARE_DEFAULT:
+                raise ValueError(
+                    "const_opt_move_share needs const_opt_during 'step' or 'mutate'"
+                )
+        if not isinstance(const_opt_move_seed, int) or isinstance(const_opt_move_seed, bool):
+            raise ValueError(f"const_opt_move_seed must be an integer, got {const_opt_move_seed!r}")
         parse_radii(radii)
 
         self.pop_size = pop_size
@@ -602,6 +659,9 @@ class gomea_parameters:
         self.trace = trace
         self.log_best_genes = log_best_genes
         self.contin_start = contin_start
+        self.const_opt_tolerance = float(const_opt_tolerance)
+        self.const_opt_move_share = float(const_opt_move_share)
+        self.const_opt_move_seed = const_opt_move_seed
 
     # The opt-in options, left out of ``as_dict`` while at their default
     # (off), so a default run's telemetry is unchanged.
@@ -649,6 +709,10 @@ class gomea_parameters:
     # of the run without it only by the added field (``best_genes`` of each "end" event).
     _LOG_ONLY_KEYS = ("log_best_genes",)
 
+    # NOT A PORT, server round 19: the options of the contin moves, left out of ``as_dict``
+    # unless ``const_opt_during`` is ``"step"`` or ``"mutate"``.
+    _MOVE_KEYS = ("const_opt_tolerance", "const_opt_move_share", "const_opt_move_seed")
+
     def as_dict(self) -> dict:
         d = dict(vars(self))
         for k in self._LOG_ONLY_KEYS:
@@ -668,7 +732,15 @@ class gomea_parameters:
         if self.rv_step == "off":
             for k in self._RV_KEYS:
                 del d[k]
+        if not self.moves():
+            for k in self._MOVE_KEYS:
+                del d[k]
         return d
+
+    def moves(self) -> bool:
+        """NOT A PORT, server round 19: whether a contin move (``"step"`` or ``"mutate"``) is
+        on."""
+        return self.const_opt_during in MOVE_MODES
 
     def dynamic(self) -> bool:
         """Whether ``pop_size`` is ``"dynamic"`` (server round 6)."""
@@ -962,6 +1034,11 @@ class gomea_optimization(optimizer_base):
         self._rng_rv: MT19937RandGen | None = None
         self._rv: RVCore | None = None
         self._rv_demes = 0
+        # NOT A PORT, server round 19 (``const_opt_during`` ``step`` or ``mutate``): the move
+        # streams of the run (made at the first deme) and the mover of the current deme
+        # (``None`` when off).
+        self._move_streams: MoveStreams | None = None
+        self._mover: ContinMover | None = None
 
     def prepare_deme(self, mp, exemplar) -> None:
         """GOMEA extension, Phase 1af: called by ``expand_deme`` once the
@@ -995,6 +1072,7 @@ class gomea_optimization(optimizer_base):
         self._rng_mut = _mutate_stream(gp)
         self._rng_rv = self._rv_stream()  # NOT A PORT, T3.2 (None = off)
         self._co = _new_const_opt_counts()
+        self._mover = None  # NOT A PORT, server round 19 (set by ``_move_hook``)
         sink = TelemetrySink(gp.telemetry_path)
         oracle = self._make_oracle(schema, iscorer, deme, max_evals, max_time)
         ev = _OracleEvaluator(oracle, schema, gp.skip_inactive, gp.accept_complexity_ratio)
@@ -1050,6 +1128,7 @@ class gomea_optimization(optimizer_base):
         self._rng_mut = _mutate_stream(gp)
         self._rng_rv = self._rv_stream()  # NOT A PORT, T3.2 (None = off)
         self._co = _new_const_opt_counts()
+        self._mover = None  # NOT A PORT, server round 19 (set by ``_move_hook``)
         sink = TelemetrySink(gp.telemetry_path)
         oracle = self._make_oracle(schema, iscorer, deme, max_evals, max_time)
         prior = [(schema.to_genotype(si.first), si.second) for si in deme]
@@ -1459,12 +1538,18 @@ class gomea_optimization(optimizer_base):
         if self.gomea_params.const_opt_top_k > 0:
             # NOT A PORT, server round 12: the records of the top-K LM calls (absent when off).
             self.last_result["const_opt"].setdefault("lm_topk", [])
-        if self.gomea_params.const_opt_during != "none":
+        if self.gomea_params.const_opt_during == "elite":
             # NOT A PORT, server round 12: the counts and records of LM during the search
             # (absent when off).
             for k in ELITE_COUNT_KEYS:
                 self.last_result["const_opt"].setdefault(k, 0)
             self.last_result["const_opt"].setdefault("lm_elite", [])
+        if self.gomea_params.moves():
+            # NOT A PORT, server round 19: the move record of this deme (absent when off;
+            # None when the deme ended before the engine ran).
+            self.last_result["const_opt_moves"] = (
+                dict(self._mover.record) if self._mover is not None else None
+            )
         extra = {}
         if self.gomea_params.log_best_genes and sink.path is not None:
             # NOT A PORT, backlog 15.4 (D1; absent when off): the genes of the deme's best
@@ -1546,6 +1631,9 @@ class gomea_optimization(optimizer_base):
         (or since the initial population, for the first call) and the offspring is that best
         program. Only then ``_tune_elite`` runs LM on it; else the offspring is returned as it
         is. The hook draws no random numbers."""
+        self._mover = None
+        if self.gomea_params.moves():
+            return self._move_hook(schema, oracle, ev)  # NOT A PORT, server round 19
         if self.gomea_params.const_opt_during != "elite":
             return None
         co = self._co
@@ -1572,6 +1660,27 @@ class gomea_optimization(optimizer_base):
                 state["at"] = oracle.evals_at_best()
 
         return tune
+
+    def _move_hook(self, schema: FrozenSchema, oracle: EvaluationOracle, ev: _OracleEvaluator):
+        """NOT A PORT, server round 19: the engine's ``tune_elite`` hook for
+        ``const_opt_during`` ``"step"`` or ``"mutate"``: a new ``ContinMover`` on the next
+        move stream of the run (``MoveStreams``, seeded by ``const_opt_move_seed``)."""
+        gp = self.gomea_params
+        if self._move_streams is None:
+            self._move_streams = MoveStreams(gp.const_opt_move_seed)
+        keep = oracle.keep if gp.deme_store == "accepted" else None
+        self._mover = ContinMover(
+            gp.const_opt_during,
+            schema,
+            oracle,
+            ev,
+            self._move_streams.next(),
+            keep,
+            gp.const_opt_tolerance,
+            gp.const_opt_move_share,
+            gp.accept_complexity_ratio,
+        )
+        return self._mover
 
     def _tune_elite(
         self,

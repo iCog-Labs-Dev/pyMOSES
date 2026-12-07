@@ -32,6 +32,7 @@ SPEC_JSON (one per phase, `configs/gomea/<phase>/spec.json`)::
      "anytime_ratios": {arm: arm, ...},    # optional (server round 16, 1bk)
      "deme_table": true,                   # optional (server round 16, 1bk), default false
      "rv_table": true,                     # optional (server round 16, 1bk), default false
+     "moves_table": true,                  # optional (server round 19, 1bo), default false
      "pooled_problems": [problem, ...],    # optional (server round 17, 1bl)
      "partners": {"dirs": [...], "pairs": {arm: arm, ...}}}  # optional (server round 17, 1bl)
                                      # (a list of arms: server round 18, 1bm)
@@ -165,6 +166,8 @@ fields of `moses_sr_runner.py` and give no verdicts:
 * `"deme_table": true`: OUT_DIR/demes.csv, the demes per run and the evaluation at which the
   second deme starts (the `demes` records).
 * `"rv_table": true`: OUT_DIR/rv.csv, the RV counters (the `rv` records).
+* `"moves_table": true` (server round 19, 1bo): OUT_DIR/moves.csv, the counters of the contin
+  moves (the `const_opt_moves` records of `--const-opt-during step` or `mutate`).
 
 Server round 17 (1bl, HC against BASE-TLS of round 16). Two optional spec keys; without them
 the report does not change:
