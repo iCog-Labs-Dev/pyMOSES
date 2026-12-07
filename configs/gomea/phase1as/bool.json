@@ -2,7 +2,7 @@
   "schema_version": 1,
   "name": "phase1as-bool",
   "phase": 1,
-  "commit": "884ade5302415a4938b2686b7060dc3120eb5cd3",
+  "commit": "8c479b207ef044c962da97d2100fd882e3759e51",
   "common_argv": [
     "-l",
     "WARN"

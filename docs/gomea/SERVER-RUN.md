@@ -1993,7 +1993,7 @@ and, when it is DONE:
     RETRY_FAILED=1 bash tools/server/start.sh --plan round19b --force
 
 **S0 and the Boolean manifests:** this round changes `pymoses`, so the 14 Boolean manifests of
-rounds 4, 6 and 12 name the new code commit `884ade5` (the contin moves), and the 4 pin tests
+rounds 4, 6 and 12 name the new code commit `8c479b2` (the contin moves, with the value-0 rule), and the 4 pin tests
 pass. If `pymoses`, `benchmarks` or `pyproject.toml` change again before the push, set the
 `commit` of these 14 files to the new code commit.
 
