@@ -883,3 +883,13 @@ user confirms it.
   stop, splits 1–10, 6 datasets without Yacht) against the two 1,000 s GP-GOMEA arms; families F7 and
   F8. The user asked: "Can you compare the BASE-TLS with GP-GOMEA on the same 1000s time limit? I want
   to see how far the computation goes for this one." and then: "Please proceed."
+* **Round 18 findings (2026-12-07):** `SERVER-ROUND18-FINDINGS.md` written after Part B; the user
+  asked to fix the RV16 findings ("Fix the \"should fix\" issues only", then "if the others aren't
+  intensive please fix them as well"): F1-F14 fixed. The re-review nits N1-N3 wait for the user.
+  The proposals of Parts A and B are not decided.
+* **Round 19 pre-registration approved (2026-12-07):** `SERVER-ROUND19-PREREGISTRATION.md`, new contin
+  values during a deme (`BACKLOG.md` 15.4, the user's idea): TLS-STEP and TLS-MUT on each new deme
+  best, both budgets, and the tolerance arms TLS-STEP-TOL and TLS-MUT-TOL at 20,000 only (400 runs).
+  The user: "approved, go ahead and build it". The user's choices: the arms, a server round directly,
+  TLS-MUT on the deme best only, the tolerance rule, 20,000 only for the tolerance arms. The build goes
+  to subagents in a separate clone.
