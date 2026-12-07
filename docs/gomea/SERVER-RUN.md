@@ -1910,3 +1910,163 @@ miniature, 1,000 and 2,000 evaluations, a wall cap of 300 s, 26 jobs). Then it c
 jobs; it reads the partners of `smoke18-1bk` and `smoke18-1bm`). The smoke never uses splits
 81-90 and needs no results of rounds 16 and 17. The state is in `server-run18-smoke/` and
 `server-run18b-smoke/`. The smoke plans are for a local check before a push, not a server step.
+
+## Round 19
+
+The nineteenth round (`SERVER-ROUND19-PREREGISTRATION.md`) has one phase, 1bo: new contin values
+during a deme. Each arm is the round 16 BASE-TLS arm plus one contin move on each GOM offspring
+that becomes a new deme best (`--const-opt-during step` or `mutate`; see `USAGE.md`). Do the
+moves lower the test error of BASE-TLS? 400 MOSES runs, splits 81-90.
+
+The agent estimate (before the smoke) is about 300-390 CPU-h, **about 45-60 h with W 11 and 7**.
+This is more than 20 h for one plan, so the round has two plans that chain. As in round 18 they
+are split by arm:
+
+* **round19** (`tools/server/plan19.json`): S0, then phase 1bo with the STEP arms only
+  (`configs/gomea/phase1bo-a`: the full spec and the three manifests with TLS-STEP, TLS-STEP-TOL
+  and TLS-STEP-100K; 200 runs; an interim report). About 22-30 h. Its state is in
+  `../gomea-results/server-run19/`. It has `"then": "round19b"`.
+* **round19b** (`tools/server/plan19b.json`): phase 1bo with the full config
+  (`configs/gomea/phase1bo`: all six arms). The runner keeps the 200 STEP runs of round19 (the
+  same result directories; a run with a `summary.json` does not run again) and runs the 200 MUT
+  runs. The report covers all 400 runs. About 22-30 h. It starts by itself when round19 ends.
+  It has no S0. Its state is in `../gomea-results/server-run19b/`.
+
+Unlike round 18, both plans run the same phase with the same spec: the primary family has STEP
+and MUT contrasts, so it must stay one Holm family. The interim report of round19 has 0 pairs in
+each MUT contrast. Read the verdicts in the report of round19b only.
+
+There is no Boolean phase.
+
+**The partners are on the server already.** The partner runs do not run again. The report reads
+BASE-TLS and BASE-TLS-100K of round 16 from `gomea-results/phase1bk/`.
+
+**One-time server steps before the round:**
+
+1. Make sure that round 18b has ended. Two rounds never run at the same time:
+
+       bash tools/server/status.sh --plan round18
+
+   The `chain:` section must show round18 and round18b DONE.
+2. Make sure that the pod has 64 GB of memory (the W values below need it). A pod with less
+   memory gives a smaller W and a much longer round (the round 18 restart).
+3. Clear the old pytest folders, so that S0 does not fill `/tmp`:
+
+       rm -rf /tmp/pytest-of-jovyan
+
+4. Update the clone to the branch commit that has this section:
+
+       git pull --ff-only
+
+5. Run the set-up again:
+
+       bash tools/server/setup.sh
+
+   It must end with `SETUP OK`. The splits 81-90 are already built; set-up checks them again.
+6. Start the round. One command starts the chain; round19b starts by itself when round19 ends:
+
+       bash tools/server/start.sh --plan round19
+
+That is all. Do not run a separate smoke test on the server. S0 records a failure in the log and
+in `round-summary.md`, but it does not stop the phase. There is no choice step, no extension and
+no adoption rule. Each plan writes its own `round-summary.md` and final bundle. **Bring back
+both final bundles, from `server-run19/` and `server-run19b/`.** The bundle of round19b has all
+400 runs and the final report.
+
+**Following and stopping the chain:** as in round 18, with `--plan round19`
+(`status.sh`, `stop.sh`, `start.sh`, `tail -f ../gomea-results/server-run19/run.log`, then
+`server-run19b/run.log`). The lock and the stop marker are in `server-run19/`. Autostart: run
+`uninstall_autostart.sh`, then `install_autostart.sh --plan round19`. Start `round19` only. If
+you start `round19b` by itself, it runs all 400 runs in one plan.
+
+**The partner requirements** (the requirement kind `summaries:DIR:ARM:A,B,...:LO-HI`). Each step
+needs the 130 BASE-TLS summaries of round 16, splits 81-90: BASE-TLS (`phase1bk/phase1bk-sr`,
+60), BASE-TLS-100K (`phase1bk/phase1bk-sr-100K`, 60) and BASE-TLS on Dow
+(`phase1bk/phase1bk-sr-Dow`, 10). When a summary is missing, the step is skipped as in round 18
+(the reason is in the state, `events.jsonl`, `run.log` and `round-summary.md`). After the missing
+results are in place, run the plans again, one at a time and without the chain:
+
+    RETRY_FAILED=1 bash tools/server/start.sh --plan round19 --force
+
+and, when it is DONE:
+
+    RETRY_FAILED=1 bash tools/server/start.sh --plan round19b --force
+
+**S0 and the Boolean manifests:** this round changes `pymoses`, so the 14 Boolean manifests of
+rounds 4, 6 and 12 name the new code commit `884ade5` (the contin moves), and the 4 pin tests
+pass. If `pymoses`, `benchmarks` or `pyproject.toml` change again before the push, set the
+`commit` of these 14 files to the new code commit.
+
+**Budget.** Each run gets 20,000 or 100,000 evaluations (`-m N`) and no `--max-time`. The wall
+cap per run is only a guard against a hung process: 36,000 s for all three lists (the round 16
+BASE-TLS value). A run that reaches its cap ends with status "timeout" and counts as infinitely
+bad.
+
+**Arms** (the round 16 BASE-TLS argv of `configs/gomea/phase1bk/sr.json`, with
+`--gomea-trace 1`, plus the flags below; `--const-opt-move-share` keeps its default, 0.1):
+
+| Arm | Budget | Added flags | Manifest | Plan |
+|---|---|---|---|---|
+| TLS-STEP | 20,000 | `--const-opt-during step` | `sr.json` (6 datasets), `sr-Dow.json` (Dow) | round19 |
+| TLS-STEP-TOL | 20,000 | `--const-opt-during step --const-opt-tolerance 1e-4` | `sr.json`, `sr-Dow.json` | round19 |
+| TLS-STEP-100K | 100,000 | `--const-opt-during step` | `sr-100K.json` (6 datasets) | round19 |
+| TLS-MUT | 20,000 | `--const-opt-during mutate` | `sr.json`, `sr-Dow.json` | round19b |
+| TLS-MUT-TOL | 20,000 | `--const-opt-during mutate --const-opt-tolerance 1e-4` | `sr.json`, `sr-Dow.json` | round19b |
+| TLS-MUT-100K | 100,000 | `--const-opt-during mutate` | `sr-100K.json` | round19b |
+
+* The tolerance 1e-4 is the minimum improvement of HC for regression (0.01 %).
+* No arm runs on Dow at 100,000. 400 runs: 70 for each 20,000 arm, 60 for each 100,000 arm.
+* All manifests have `"clip_test_nmse"`, `"plain_nmse"` and `"anytime"` true (the GOMEA trace of
+  round 16). Each run gets `--gomea-log RUN_DIR/events.jsonl`; the bundle has `events.jsonl`.
+  The summary has `const_opt_moves`: the move counters summed over the demes, `move_share` (the
+  move evaluations as a share of the run's evaluations), `max_deme_share`, and for STEP the path
+  lengths of the kept moves.
+* Result directories: `phase1bo/phase1bo-sr/`, `phase1bo/phase1bo-sr-100K/`,
+  `phase1bo/phase1bo-sr-Dow/`, for both plans.
+
+**Report** (`configs/gomea/phase1bo/spec.json`, folder `gomea-results/phase1bo/report-stage1`; a
+failed run counts as infinitely bad; paired Wilcoxon on log(A / B), Holm in each family, alpha =
+0.025, and the 10 % band; size is the node count plus `n_terms`; every family with verdicts uses
+the 6 datasets without Dow, 60 pairs). Each arm pairs with BASE-TLS of round 16 of the same
+budget (spec key `"partners"`).
+
+* **P**, primary (4), Holm across the 4: TLS-STEP vs BASE-TLS and TLS-MUT vs BASE-TLS on test
+  NMSE, at 20,000 and at 100,000.
+* **T**, tolerance (2), Holm across the 2: TLS-STEP-TOL vs BASE-TLS and TLS-MUT-TOL vs BASE-TLS
+  on test NMSE (20,000). It cannot change a P verdict.
+* **S**, secondary (26): each arm vs BASE-TLS on training NMSE, size and CPU (18); TLS-STEP vs
+  TLS-MUT on test NMSE at both budgets (2); each tolerance arm vs its strict arm on test NMSE,
+  size and CPU (6).
+* **D**, descriptive (36): the 6 contrasts of P and T on each of the 6 datasets. **DD**,
+  descriptive (4): Dow at 20,000, each 20,000 arm vs BASE-TLS.
+* Also: `moves.csv` (new spec key `"moves_table"`: per dataset and arm, and pooled, the move
+  share, the kept share, the improved share and the mean path length), `anytime_ratios.csv`,
+  `demes.csv`, `runs.csv`, `nmse_above_100.csv`; `aggregate.csv` has the train-test gap.
+* The mechanism check of the pre-registration (the LM-gain probe on the final models) is not
+  part of the server report or of this build.
+
+**Memory and workers** (cgroup 65,536 MB, 12 CPUs, reserve 6,553 MB): the round 16 BASE-TLS
+limits.
+
+| Manifest | `mem_limit_mb` | W on the server |
+|---|---|---|
+| `sr.json` (20,000) | 5,120 | min(11, 11) = 11 |
+| `sr-100K.json` (100,000) | 8,192 | floor(58,983 / 8,192) = 7 |
+| `sr-Dow.json` (Dow, 20,000) | 8,192 | 7 |
+
+Each phase step has `per_run_mb` 5120 and `manifest_per_run_mb` `{"sr-100K.json": 8192,
+"sr-Dow.json": 8192}`. The round 16 BASE-TLS peaks were 1,379 MB, 3,814 MB and 551 MB. The
+moves use at most 10 % of the evaluations; the local smoke gate checks the peaks (at most 50 % of
+the limit).
+`phase_run.sh` runs `sr.json`, then `sr-100K.json` (Tow first), then `sr-Dow.json`. The limit is
+RLIMIT_AS (address space, not RSS).
+
+**Local rehearsal only:** `tools/server/plan19-smoke.json` (`--plan smoke19`) runs a limited S0,
+then the partners in miniature, `smoke19-1bk` (`configs/gomea/server-smoke19-1bk`: BASE-TLS of
+round 16, old splits 1 and 2, 26 jobs), then `smoke19-1bo` with the STEP arms
+(`configs/gomea/server-smoke19-1bo-a`: 1,000 and 2,000 evaluations, a wall cap of 300 s, 40
+jobs). Then it chains to `plan19b-smoke.json` (`smoke19b`: `configs/gomea/server-smoke19-1bo`,
+all arms; it keeps the 40 STEP runs and runs the 40 MUT runs). The smoke never uses splits 81-90
+and needs no results of round 16. The state is in `server-run19-smoke/` and
+`server-run19b-smoke/`. The smoke plans are for a local check before a push, not a server step.
+The local smoke gate of the pre-registration (Con and Yac, old split 1) is a separate step.
