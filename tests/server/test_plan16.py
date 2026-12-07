@@ -315,7 +315,7 @@ def test_datasets_and_fresh_splits_and_no_extension():
 # rounds 16 and 17 in the same way (SERVER-ROUND18-PREREGISTRATION.md, "Rules"). The local
 # phase 1bn uses splits 81-90 so that BASE-TLS of round 16 is on the same splits
 # (PHASE1BN-PREREGISTRATION.md, "Data").
-LATER = ("phase1bl", "phase1bl-a", "phase1bm", "phase1bm-b", "phase1bn")
+LATER = ("phase1bl", "phase1bl-a", "phase1bm", "phase1bm-b", "phase1bn", "phase1bo", "phase1bo-a")
 
 
 def test_splits_81_to_90_are_new():
