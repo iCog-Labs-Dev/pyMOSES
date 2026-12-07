@@ -9,14 +9,19 @@ values during a GOMEA deme. Two moves on each new deme best, selected by
 * **STEP** (``_step_walk``): a first-improvement walk. The moves of a genotype are the contin
   neighbours at distance 1 of the classic neighbourhood (``contin_neighbours``: all the codes
   that ``neighborhood_sampling.generate_contin_neighbor`` can make with ``dist`` 1) of each active
-  contin gene whose code is not 0 and is a legal path code. The genes come in a random order,
-  and the neighbours of each gene come in a random order. A move is kept by the keep rule
+  contin gene whose decoded value is not 0 and whose code is a legal path code (a free code,
+  ``>= 4**depth``, has no path). A gene with the value 0 (an absent term, or a zero
+  coefficient that knob building inserted) is not moved, and a neighbour whose decoded value is
+  0 is not tried: a move changes constants, not structure. Code 0 is the exemplar's value, a
+  real constant when it is not 0, so it is moved. The genes come in a random order, and the
+  neighbours of each gene come in a random order. A move is kept by the keep rule
   (below); after a kept move the walk starts again from the new genotype. The walk ends when a
   full pass keeps no move, or at the cap. It visits no genotype twice.
 * **MUT** (``_mutate_pass``): the pass of ``--const-opt mutate`` (one Gaussian change
   ``c + N(0, sigma)``, sigma = ``mutation_sigma(c)``, to each active contin gene in gene
   order, a free contin value through ``FrozenSchema.register_contin_value``), with the keep
-  rule below.
+  rule below. As in STEP (and as LM with ``elite``), a gene whose value is 0 is not changed,
+  and a new value of exactly 0 is not tried.
 * **The keep rule.** With tolerance 0 (the default): STEP keeps a move only if it is strictly
   better under the deme's comparator; MUT keeps it if it is not worse (the rule of
   ``--const-opt mutate``). With tolerance ``tol`` > 0 (both moves): a move is kept if
@@ -270,7 +275,12 @@ class ContinMover:
         cur_g, cur_s = ind.genotype, ind.score
         visited = {cur_g}
         while True:
-            genes = [p for p in schema.active_contin(cur_g) if 0 < cur_g[p] < 4 ** depths[p]]
+            # constants only: a legal path code whose value is not 0 (value 0 = no term)
+            genes = [
+                p
+                for p in schema.active_contin(cur_g)
+                if cur_g[p] < 4 ** depths[p] and schema.contin_value(p, cur_g[p]) != 0
+            ]
             _shuffle(genes, rng)
             moved = False
             for p in genes:
@@ -278,8 +288,8 @@ class ContinMover:
                 _shuffle(codes, rng)
                 for c in codes:
                     trial = cur_g[:p] + (c,) + cur_g[p + 1 :]
-                    if trial in visited:
-                        continue
+                    if trial in visited or schema.contin_value(p, c) == 0:
+                        continue  # visited, or a move that removes the term
                     visited.add(trial)
                     score = self._trial(trial)
                     if not self.accepts(score, cur_s):
@@ -301,7 +311,12 @@ class ContinMover:
         cur_g, cur_s = ind.genotype, ind.score
         for p in schema.active_contin(cur_g):
             c = schema.contin_value(p, cur_g[p])
-            code = schema.register_contin_value(p, c + mutation_sigma(c) * gaussian(rng))
+            if c == 0:
+                continue  # value 0 = no term: a move changes constants, not structure
+            new = c + mutation_sigma(c) * gaussian(rng)
+            if new == 0:
+                continue
+            code = schema.register_contin_value(p, new)
             if code == cur_g[p]:
                 continue
             trial = cur_g[:p] + (code,) + cur_g[p + 1 :]

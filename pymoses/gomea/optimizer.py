@@ -342,18 +342,19 @@ class gomea_parameters:
     ``contin_start``.
 
     NOT A PORT, server round 19 (TLS-STEP and TLS-MUT; off by default, and then left out of
-    ``as_dict``): ``const_opt_during`` ``"step"`` or ``"mutate"`` runs a contin move on each
-    GOM offspring that is a new deme best (the trigger of ``"elite"``;
-    ``pymoses.gomea.const_moves.ContinMover``). ``"step"`` is a first-improvement walk over
-    the distance-1 classic contin neighbours of the active contin genes whose code is not 0;
-    ``"mutate"`` is the Gaussian pass of ``const_opt`` ``"mutate"``. ``const_opt_tolerance``
-    (0 = the strict rules) is the tolerance of the keep rule, and ``const_opt_move_share``
-    (default 0.1) the largest share of a deme's evaluations that the moves may use. The move
-    stream of each deme comes from ``const_opt_move_seed`` (the run seed, ``-r``), not from
-    ``randGen()``. Both moves need ``contin`` ``"copy"`` and ``const_opt`` ``"none"``. The three
-    options are left out of ``as_dict`` unless the move is on. The CLI also refuses the moves
-    without ``-a gomea``, and ``hc_gomea_optimization`` and ``hc_lm_optimization`` refuse
-    them."""
+    ``as_dict``): ``const_opt_during`` ``"step"`` or ``"mutate"`` runs a contin move on each GOM
+    offspring that is a new deme best (the trigger of ``"elite"``;
+    ``pymoses.gomea.const_moves.ContinMover``). ``"step"`` is a first-improvement walk over the
+    distance-1 classic contin neighbours of the active contin genes whose value is not 0 (a
+    neighbour with the value 0 is not tried); ``"mutate"`` is the Gaussian pass of ``const_opt``
+    ``"mutate"`` on the active contin genes whose value is not 0. A gene with the value 0 (no term)
+    never changes: a move changes constants, not structure. ``const_opt_tolerance`` (0 = the strict
+    rules) is the tolerance of the keep rule, and ``const_opt_move_share`` (default 0.1) the largest
+    share of a deme's evaluations that the moves may use. The move stream of each deme comes from
+    ``const_opt_move_seed`` (the run seed, ``-r``), not from ``randGen()``. Both moves need
+    ``contin`` ``"copy"`` and ``const_opt`` ``"none"``. The three options are left out of
+    ``as_dict`` unless the move is on. The CLI also refuses the moves without ``-a gomea``, and
+    ``hc_gomea_optimization`` and ``hc_lm_optimization`` refuse them."""
 
     def __init__(
         self,

@@ -768,10 +768,12 @@ _PORT_OPTIONS = (
         "the deme cap; not with --const-opt-top-k); step (with --const-opt none: on "
         "each new deme best, a first-improvement walk over the distance-1 contin "
         "neighbours of the classic neighbourhood of its active contin genes whose "
-        "code is not 0, genes in a random order, a move kept only if strictly "
+        "value is not 0 (no neighbour with the value 0), genes in a random order, "
+        "a move kept only if strictly "
         "better in the deme, the walk starts again after each kept move); mutate "
         "(with --const-opt none: on each new deme best, one Gaussian change to each "
-        "active constant in turn, kept if not worse in the deme). step and mutate "
+        "active constant that is not 0 in turn, kept if not worse in the deme); "
+        "a gene with the value 0 (no term) never changes. step and mutate "
         "use at most --const-opt-move-share of the evaluations of each deme; each "
         "evaluation counts and obeys the deme cap. Default none.",
     ),

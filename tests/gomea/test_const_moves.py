@@ -4,17 +4,19 @@ moves ``--const-opt-during step`` (TLS-STEP) and ``--const-opt-during mutate`` (
 
 * ``contin_neighbours`` gives exactly the codes that the classic
   ``generate_contin_neighbor(..., dist=1)`` makes, and each one is a legal path.
-* STEP (with a stub oracle): each trial changes one active contin gene whose code is not 0 to
-  one of its distance-1 neighbours; a move is kept only if it is strictly better under the
-  deme's comparator; after a kept move the walk starts again; zero-code genes and inactive
-  genes never change; no genotype is visited twice; the walk ends after a full pass without a
-  kept move.
+* STEP (with a stub oracle): each trial changes one active contin gene whose value is not 0
+  to one of its distance-1 neighbours whose value is not 0; a gene at code 0 with a value that
+  is not 0 (the exemplar's constant) is moved; a move is kept only if it is strictly better
+  under the deme's comparator; after a kept move the walk starts again; genes with the value 0
+  and inactive genes never change; no genotype is visited twice; the walk ends after a full
+  pass without a kept move.
 * The tolerance rule (both moves): a move that loses at most ``tol * |f|`` is kept, a larger
   loss is not, and the returned genotype is never worse than the start.
 * The cap: after each move evaluation, the move evaluations of the deme are at most the share
   of all its evaluations; a call that the cap stops is counted.
 * The trigger: only a new deme best starts a move.
-* MUT: one Gaussian change to each active contin gene in gene order, kept if not worse.
+* MUT: one Gaussian change to each active contin gene whose value is not 0, in gene order,
+  kept if not worse; a gene with the value 0 never changes.
 * Full runs: the GOM streams and ``randGen()`` do not change during a move; the per-term
   weights of ``--linear-scaling terms`` are fitted again for each MUT trial; the cap and the
   deme cap hold in each deme; the evaluations never pass ``-m``.
@@ -206,14 +208,17 @@ def test_step_keeps_only_strict_improvements_with_legal_codes(monkeypatch):
     schema = _contin_schema()
     active = schema.active_contin(schema.default_genotype())
     assert len(active) >= 4
-    p1, p2, z = active[0], active[1], active[2]
-    target = {p1: 3.3, p2: -2.6, z: 5.0}
+    # genes 0-2 decode to 1.0 at code 0 (present constants of the exemplar); the others to 0
+    p1, p2, z0, z = active[0], active[1], active[2], active[3]
+    assert schema.contin_value(p1, 0) == 1.0 and schema.contin_value(z, 0) == 0.0
+    assert schema.contin_value(z0, 1) == 0.0
+    target = {p1: 3.3, p2: -2.6, z0: 5.0, z: 5.0}
     oracle = _Oracle(_target_raw(schema, target))
     keeps: list = []
     mover = _mover("step", schema, oracle, keep=keeps.append)
-    # p1 and p2 start one step from the center; z (code 0) stays out although moving it would
-    # raise the score
-    ind = _start(schema, oracle, {p1: 1, p2: 2})
+    # p1 starts at code 0 (value 1.0: it is moved); p2 one step from the center; z0 (code 1)
+    # and z (code 0) have the value 0 and stay out, although moving them would raise the score
+    ind = _start(schema, oracle, {p2: 2, z0: 1})
     walk: list[tuple] = []
     orig = mover._trial
 
@@ -233,7 +238,9 @@ def test_step_keeps_only_strict_improvements_with_legal_codes(monkeypatch):
         diff = [p for p in range(schema.dim) if g[p] != cur.genotype[p]]
         assert len(diff) == 1
         p = diff[0]
-        assert cur.genotype[p] != 0 and p in schema.active_contin(cur.genotype)
+        assert p in (p1, p2) and p in schema.active_contin(cur.genotype)
+        assert schema.contin_value(p, cur.genotype[p]) != 0  # a constant, not a zero gene
+        assert schema.contin_value(p, g[p]) != 0  # no neighbour with the value 0 is tried
         assert g[p] in contin_neighbours(cur.genotype[p], schema.contin_depths[p])
         assert g[p] < 4 ** schema.contin_depths[p]  # a legal path code, no free code
         s = oracle.memo[g]
@@ -242,18 +249,23 @@ def test_step_keeps_only_strict_improvements_with_legal_codes(monkeypatch):
             kept += 1
     assert kept == rec["kept"]
     assert out.genotype == cur.genotype and out.score.get_score() > ind.score.get_score()
-    assert out.genotype[z] == 0 and all(
-        out.genotype[p] == ind.genotype[p] for p in range(schema.dim) if p not in (p1, p2)
+    assert out.genotype[p1] != 0  # the present constant at code 0 was stepped
+    assert any(g[p1] != 0 for g in walk)
+    assert (
+        out.genotype[z0] == 1
+        and out.genotype[z] == 0
+        and all(out.genotype[p] == ind.genotype[p] for p in range(schema.dim) if p not in (p1, p2))
     )
     assert keeps == [out.genotype] and rec["improved"] == 1
     assert sum(rec["path_lengths"].values()) == rec["kept"]
     # the last full pass kept nothing: every neighbour of the end point was tried and is not
     # better
     for p in (p1, p2):
-        if out.genotype[p] == 0:
-            continue
         for c in contin_neighbours(out.genotype[p], schema.contin_depths[p]):
             g = out.genotype[:p] + (c,) + out.genotype[p + 1 :]
+            if schema.contin_value(p, c) == 0:
+                assert g not in oracle.memo  # never tried
+                continue
             assert g in oracle.memo and not out.score < oracle.memo[g]
 
 
@@ -266,10 +278,12 @@ def test_step_uses_the_deme_comparator_with_the_complexity_ratio():
         lambda g: 0.001 * path_length(g[p], 5), complexity=lambda g: 1 + path_length(g[p], 5)
     )
     mover = _mover("step", schema, oracle, ratio=0.125)
-    ind = _start(schema, oracle, {p: 1})
+    ind = _start(schema, oracle, {p: 21})
     out = mover(ind)
-    assert mover.record["kept"] == 1  # only the move to the shorter path
-    assert path_length(out.genotype[p], 5) == 0
+    # only the move to the shorter path; the next shorter path (code 1) has the value 0, so it
+    # is not tried
+    assert mover.record["kept"] == 1
+    assert out.genotype[p] == 5 and path_length(out.genotype[p], 5) == 2
 
 
 def test_only_a_new_deme_best_starts_a_move():
@@ -306,14 +320,14 @@ def test_the_tolerance_keeps_a_small_loss_and_never_returns_a_worse_genotype(mod
     schema = _contin_schema()
     p = schema.active_contin(schema.default_genotype())[0]
     for loss, kept in ((5e-5, True), (2e-4, False)):
-        ref = schema.default_genotype()[:p] + (1,) + schema.default_genotype()[p + 1 :]
+        ref = schema.default_genotype()[:p] + (2,) + schema.default_genotype()[p + 1 :]
 
         def raw(g, loss=loss, ref=ref):
             return -1.0 - loss * sum(a != b for a, b in zip(g, ref, strict=True))
 
         oracle = _Oracle(raw)
         mover = _mover(mode, schema, oracle, tol=1e-4)
-        ind = _start(schema, oracle, {p: 1})
+        ind = _start(schema, oracle, {p: 2})
         walk: list = []
         orig = oracle.evaluate
 
@@ -345,9 +359,10 @@ def test_the_tolerance_returns_the_best_genotype_it_saw(mode):
         return table[g]
 
     for seed in range(5):
-        oracle = _Oracle(raw)
-        mover = _mover(mode, schema, oracle, tol=1e-4, seed=seed)
-        codes = {p: 1 + (p % 2) for p in schema.active_contin(schema.default_genotype())}
+        # every move is in the tolerance band, so the STEP walk ends at the cap (as in a deme)
+        oracle = _Oracle(raw, requests=200)
+        mover = _mover(mode, schema, oracle, tol=1e-4, seed=seed, share=0.5)
+        codes = {p: 2 + 4 * (p % 2) for p in schema.active_contin(schema.default_genotype())}
         ind = _start(schema, oracle, codes)
         n0 = len(oracle.trials)
         out = mover(ind)
@@ -365,7 +380,7 @@ def test_the_cap_holds_after_each_move_evaluation(mode, share):
     rng = MT19937RandGen(5)
     oracle = _Oracle(lambda g: rng.randdouble(), requests=200)
     mover = _mover(mode, schema, oracle, share=share, tol=0.5)
-    ind = _start(schema, oracle, {p: 1 for p in active})
+    ind = _start(schema, oracle, {p: 2 for p in active})  # every value is not 0
     shares = []
     orig = oracle.evaluate
 
@@ -384,7 +399,7 @@ def test_the_cap_holds_after_each_move_evaluation(mode, share):
     m = mover.record["evals"]
     assert m == math.floor(share * (oracle.ledger.requests))  # the cap is used up
     # a second call can make no evaluation at all
-    ind2 = _start(schema, oracle, {p: 2 for p in active})
+    ind2 = _start(schema, oracle, {p: 6 for p in active})
     oracle.ledger.requests += 0
     mover._at = -1
     oracle._best_g = ind2.genotype
@@ -400,7 +415,7 @@ def test_a_budget_stop_gives_the_best_so_far(mode):
     oracle = _Oracle(_target_raw(schema, {p: 4.0}), budget=4)
     keeps: list = []
     mover = _mover(mode, schema, oracle, keep=keeps.append)
-    ind = _start(schema, oracle, {q: 1 for q in active})
+    ind = _start(schema, oracle, {q: 2 for q in active})
     with pytest.raises(GomInterrupted) as exc:
         mover(ind)
     got = exc.value.offspring
@@ -414,12 +429,18 @@ def test_a_budget_stop_gives_the_best_so_far(mode):
 def test_mutate_changes_each_active_gene_in_order_and_keeps_not_worse():
     schema = _contin_schema()
     active = schema.active_contin(schema.default_genotype())
+    # genes 0-2 decode to 1.0 at code 0; the others decode to 0 (no term)
+    nonzero = [p for p in active if schema.contin_value(p, 0) != 0]
+    assert nonzero == active[:3]
     flat = _Oracle(lambda g: -1.0)  # every change is "not worse": each one is kept
     mover = _mover("mutate", schema, flat)
     ind = _start(schema, flat, {})
     out = mover(ind)
     changed = [p for p in range(schema.dim) if out.genotype[p] != ind.genotype[p]]
-    assert changed == active  # each active gene got a free value, in gene order
+    # each active gene whose value is not 0 got a free value, in gene order; the genes with
+    # the value 0 never change
+    assert changed == nonzero
+    active = nonzero
     assert all(out.genotype[p] >= 4 ** schema.contin_depths[p] for p in changed)
     assert mover.record["kept"] == mover.record["attempts"] == len(active)
     order, prev = [], ind.genotype
@@ -434,6 +455,23 @@ def test_mutate_changes_each_active_gene_in_order_and_keeps_not_worse():
     m2 = _mover("mutate", schema, worse, seed=8)
     out2 = m2(_start(schema, worse, {}))
     assert m2.record["kept"] == 0 and out2.genotype == schema.default_genotype()
+
+
+def test_mutate_never_changes_a_gene_with_the_value_0():
+    """A fitness that would reward a change of the value-0 genes: MUT does not try one (LM with
+    ``elite`` also tunes only the constants that are not 0)."""
+    schema = _contin_schema()
+    active = schema.active_contin(schema.default_genotype())
+    zero = [p for p in active if schema.contin_value(p, 0) == 0]
+    oracle = _Oracle(lambda g: sum(abs(schema.contin_value(p, g[p])) for p in zero))
+    mover = _mover("mutate", schema, oracle)
+    ind = _start(schema, oracle, {active[0]: 1})  # gene 0 at code 1 also has the value 0
+    assert schema.contin_value(active[0], 1) == 0
+    out = mover(ind)
+    for g in oracle.trials[1:]:
+        assert all(g[p] == ind.genotype[p] for p in [*zero, active[0]])
+    assert all(out.genotype[p] == ind.genotype[p] for p in [*zero, active[0]])
+    assert mover.record["attempts"] == 2  # genes 1 and 2 only
 
 
 def test_the_move_streams_do_not_use_the_global_generator():
