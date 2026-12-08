@@ -398,12 +398,14 @@ def test_the_cap_holds_after_each_move_evaluation(mode, share):
     assert mover.record["capped"] == 1
     m = mover.record["evals"]
     assert m == math.floor(share * (oracle.ledger.requests))  # the cap is used up
-    # a second call can make no evaluation at all
+    # a second call in the same deme: the cap counts the move evaluations of both calls, so
+    # the share stays at most `share` after each move evaluation of the second call too
     ind2 = _start(schema, oracle, {p: 6 for p in active})
-    oracle.ledger.requests += 0
     mover._at = -1
     oracle._best_g = ind2.genotype
+    n_before = len(shares)
     mover(ind2)
+    assert max(shares[n_before:], default=0.0) <= share
     assert mover.record["evals"] <= share * oracle.ledger.requests
 
 

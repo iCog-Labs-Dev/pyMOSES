@@ -893,3 +893,7 @@ user confirms it.
   The user: "approved, go ahead and build it". The user's choices: the arms, a server round directly,
   TLS-MUT on the deme best only, the tolerance rule, 20,000 only for the tolerance arms. The build goes
   to subagents in a separate clone.
+* **Round 19 amendment A1 (2026-12-08):** after the RV16 build review, the user: "Go with thought
+  recommendation" (fix F1, F2, F4 and F8; F3 answered by the local smoke; leave the other nits).
+  A1 records the value-0 rule of both moves (decoded value, not code) and defers the mechanism
+  check to local re-runs with `--gomea-log-best-genes 1` after the round.

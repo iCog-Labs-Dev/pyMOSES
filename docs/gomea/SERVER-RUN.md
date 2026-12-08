@@ -2043,7 +2043,9 @@ budget (spec key `"partners"`).
   share, the kept share, the improved share and the mean path length), `anytime_ratios.csv`,
   `demes.csv`, `runs.csv`, `nmse_above_100.csv`; `aggregate.csv` has the train-test gap.
 * The mechanism check of the pre-registration (the LM-gain probe on the final models) is not
-  part of the server report or of this build.
+  part of the server report or of this build. It is a local step after the round (amendment A1):
+  `tools/gomea/d1_grid_report.py` on local re-runs with `--gomea-log-best-genes 1` (10 runs per
+  arm; Yac, Tow and EnH; 20,000), because the server runs do not log `best_genes`.
 
 **Memory and workers** (cgroup 65,536 MB, 12 CPUs, reserve 6,553 MB): the round 16 BASE-TLS
 limits.

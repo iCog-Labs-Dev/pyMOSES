@@ -2,7 +2,7 @@
 
 **Status:** approved by the user on 2026-12-07: "approved, go ahead and build it"
 (`APPROVALS.md`). The agent wrote the details; the user chose the arms, the scale and the tolerance
-arms. Not built yet.
+arms. Built on 2026-12-08 (branch `build/round19`; code commit `8c479b2`), with amendment A1 (below).
 
 **The user's request (2026-12-07):** "Next should be the idea we didn't test yet under the numeral
 heading 3. We test how to make new contin values during a deme, as HC does, or use a larger start
@@ -82,6 +82,30 @@ agent's options.
   TLS-MUT uses free contin values (`register_contin_value`).
 * **Records:** per run, the move calls, the attempts, the kept moves and the move evaluations (as
   the `elite` counters). TLS-STEP also records the path length of the kept moves.
+
+## Amendment A1 (2026-12-08, before any server run)
+
+**Origin:** the agent, found in the build; the RV16 build review (F1) asked for this record. The
+user approved the agent's recommendation (2026-12-08): "Go with thought recommendation".
+
+* **The value-0 rule (replaces "a code that is not 0").** The text above selects the STEP genes
+  by code ≠ 0. Code 0 is the exemplar's value, not the value 0. So that text moved zero
+  coefficients and left real constants at code 0 alone. The intent was "a move changes
+  constants, not structure". The build uses the decoded value:
+  * STEP moves each active contin gene with a legal path code whose decoded value is not 0. A
+    constant at code 0 with a value that is not 0 is moved. A neighbour whose value is 0 is not
+    tried.
+  * MUT (a third change to the existing code) skips a gene whose value is 0, and does not try a
+    new value of exactly 0 (as LM with `elite`, which tunes only the constants that are not 0).
+* **The mechanism check is deferred to a local step after the round** (RV16 F2). The probe
+  (`tools/gomea/d1_grid_report.py`, part b) needs the field `best_genes` of each deme's "end"
+  event, which only runs with `--gomea-log-best-genes 1` write. The server arms and the round 16
+  partners do not set it. So the check re-runs, locally, 10 runs per arm (BASE-TLS and the four
+  20,000 arms) on Yac, Tow and EnH at 20,000 with that flag added, on splits 81–90, after the
+  bundle comes back. It stays descriptive and cannot change a verdict.
+* **The local smoke ran before the push** (2026-12-07): 12 of 12 runs ok, full budgets, kept moves
+  in each run, the highest per-deme move share 0.099, peak RSS at most 29 % of its limit. The NMSE
+  was not read.
 
 ## Rules
 
