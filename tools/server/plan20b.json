@@ -1,0 +1,40 @@
+{
+  "name": "server-round20b-2026-12",
+  "description": "The second plan of round 20 (SERVER-ROUND20-PREREGISTRATION.md). Start it by hand only after the user approves amendment A1 (the probe values). A limited S0 (the round 20 tests; no repro check), then phase 1bp with the GP-GOMEA manifests only (configs/gomea/phase1bp-gpg: the full spec and gp.json, gp-100K.json and gp-CPU.json; GPG-20K, GPG-SIZE, GPG-100K and GPG-CPU; 270 runs; an interim report). It chains to round20c. Agent estimate: about 2.5 h.",
+  "state_dir": "server-run20b",
+  "steps": [
+    {
+      "id": "S0",
+      "type": "check",
+      "pytest": {
+        "args": [
+          "tests/server/test_plan20.py",
+          "tests/gomea/test_round20_runner.py",
+          "tests/gomea/test_round20_sb_manifests.py",
+          "tests/gomea/test_phase1bn_runner.py"
+        ]
+      },
+      "repro": {
+        "skip": true
+      }
+    },
+    {
+      "id": "phase1bp",
+      "type": "phase",
+      "phase": "phase1bp",
+      "config_dir": "{repo}/configs/gomea/phase1bp-gpg",
+      "requires": [
+        "gpgomea-evallimit",
+        "datasets:Air,Con,Dow,EnC,EnH,Tow,Yac:81-90",
+        "summaries:phase1bk/phase1bk-sr:BASE-TLS:Air,Con,EnC,EnH,Tow,Yac:81-90",
+        "summaries:phase1bk/phase1bk-sr-100K:BASE-TLS-100K:Air,Con,EnC,EnH,Tow,Yac:81-90",
+        "summaries:phase1bk/phase1bk-sr-Dow:BASE-TLS:Dow:81-90"
+      ],
+      "per_run_mb": 2048,
+      "manifest_per_run_mb": {
+        "gp-CPU.json": 6144
+      }
+    }
+  ],
+  "then": "round20c"
+}

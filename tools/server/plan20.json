@@ -1,29 +1,28 @@
 {
   "name": "server-round20-2026-12",
-  "description": "SERVER-ROUND20-PREREGISTRATION.md (DRAFT: do not start before the user approves it): S0, then phase 1bp, the authors' C++ GP-GOMEA (750220c with the exact evaluation limit of phase 1bn, built by setup.sh step 6b; requirement gpgomea-evallimit) against BASE-TLS of round 16. Four arms (linear scaling, +_*_p/, ERC, GOMEA, IMS 4_1, population 64; the BASE-TLS training rows, no --validation): GPG-20K and GPG-100K (an exact evaluation limit), GPG-SIZE (20,000 evaluations, a template height for each dataset near the BASE-TLS median size), GPG-CPU (a time limit for each dataset, the BASE-TLS median CPU seconds); 7 datasets, GPG-100K without Dow; splits 81-90; 270 GP-GOMEA runs. Three manifests: gp.json and gp-100K.json (2,048 MB, wall cap 3,600 s) and gp-CPU.json (6,144 MB, wall cap 7,200 s). The partners do not run again: the report reads BASE-TLS of round 16 from ../gomea-results/phase1bk/ (spec key \"partners\"), and the step needs their 130 summaries. Agent estimate: about 12 CPU-h and about 3-4 h with S0. One plan, no chain, no extension, no choice step, no adoption rule.",
+  "description": "SERVER-ROUND20-PREREGISTRATION.md, the first plan of three (the probe plan). Do not start it before the user approves the pre-registration. The first step is the probe (configs/gomea/phase1bp-probe): the GP-GOMEA pilot (Con and Yac, old split 1: GPG-20K, GPG-SIZE, GPG-100K, GPG-CPU; Tow, old split 1: GPG-CPU) and the SB memory probe (SB-LS on Tow and Air, split 81, 20,000 evaluations, 24,576 MB for each run, W 2). Then S0. Then the plan STOPS: it has no \"then\". The agent writes amendment A1 (the per-run limits, the workers and the wall caps of the SB manifests) from the bundle, and the user approves it. Then the user starts round20b by hand. Agent estimate: about 3 h.",
   "state_dir": "server-run20",
   "steps": [
+    {
+      "id": "probe",
+      "type": "phase",
+      "phase": "phase1bp-probe",
+      "requires": [
+        "gpgomea-evallimit",
+        "datasets:Con,Tow,Yac:1-1",
+        "datasets:Air,Tow:81-81"
+      ],
+      "per_run_mb": 2048,
+      "manifest_per_run_mb": {
+        "gp-CPU.json": 6144,
+        "gp-sb.json": 24576
+      }
+    },
     {
       "id": "S0",
       "type": "check",
       "pytest": {},
       "repro": {}
-    },
-    {
-      "id": "phase1bp",
-      "type": "phase",
-      "phase": "phase1bp",
-      "requires": [
-        "gpgomea-evallimit",
-        "datasets:Air,Con,Dow,EnC,EnH,Tow,Yac:81-90",
-        "summaries:phase1bk/phase1bk-sr:BASE-TLS:Air,Con,EnC,EnH,Tow,Yac:81-90",
-        "summaries:phase1bk/phase1bk-sr-100K:BASE-TLS-100K:Air,Con,EnC,EnH,Tow,Yac:81-90",
-        "summaries:phase1bk/phase1bk-sr-Dow:BASE-TLS:Dow:81-90"
-      ],
-      "per_run_mb": 2048,
-      "manifest_per_run_mb": {
-        "gp-CPU.json": 6144
-      }
     }
   ]
 }

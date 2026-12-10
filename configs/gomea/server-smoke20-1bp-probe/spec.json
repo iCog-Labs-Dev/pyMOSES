@@ -1,0 +1,13 @@
+{
+  "phase": "smoke20-1bp-probe",
+  "metrics": {
+    "Air": "test_nmse",
+    "Con": "test_nmse",
+    "Tow": "test_nmse",
+    "Yac": "test_nmse"
+  },
+  "primary": [],
+  "secondary": [],
+  "gpgomea_moses_size": true,
+  "run_table": true
+}

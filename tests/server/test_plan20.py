@@ -1,12 +1,13 @@
-"""Server round 20: the plan (plan20.json and its smoke plan) and the configuration of 1bp, as
-SERVER-ROUND20-PREREGISTRATION.md (a DRAFT, not approved) registers them.
+"""Server round 20: the plans (plan20.json, plan20b.json, plan20c.json and the smoke plan) and the
+configuration of 1bp, as SERVER-ROUND20-PREREGISTRATION.md registers them.
 
-Phase 1bp: the authors' C++ GP-GOMEA (750220c with the exact evaluation limit of phase 1bn, built
-by setup.sh step 6b) against BASE-TLS of round 16 (../gomea-results/phase1bk/), on the 7
-datasets of rounds 16 to 19 (GPG-100K without Dow), splits 81-90: GPG-20K, GPG-SIZE, GPG-100K and
-GPG-CPU, 270 GP-GOMEA runs. One plan (S0, then 1bp); the smoke plan runs the partners in
-miniature (smoke19-1bk) and then 1bp in miniature on OLD splits 1 and 2. The design is in
-tests/gomea/round20_design.py."""
+Phase 1bp: the authors' C++ code base (GP-GOMEA 750220c with the exact evaluation limit of phase
+1bn, built by setup.sh step 6b) against BASE-TLS of round 16 (../gomea-results/phase1bk/), on the
+7 datasets of rounds 16 to 19 (the 100,000 arms without Dow), splits 81-90: GP-GOMEA (GPG-20K,
+GPG-SIZE, GPG-100K, GPG-CPU; 270 runs) and SB (SB-LS, SB-LS-100K; 130 runs). Three plans:
+round20 (the probe, then S0; it stops), round20b (a limited S0, then the GP-GOMEA manifests;
+it chains to round20c), round20c (the full config: the SB manifests run). The smoke plan runs
+all of it in miniature on OLD splits 1 and 2. The design is in tests/gomea/round20_design.py."""
 
 import json
 import os
@@ -27,23 +28,15 @@ sys.path.insert(0, str(SERVER))
 import gpgomea_sr_runner as gpg  # noqa: E402
 import round20_design as design  # noqa: E402
 
-D7, D6 = ",".join(design.DS7), ",".join(design.DS6)
-SETS = {"phase1bp": False, "server-smoke20-1bp": True}  # config set: smoke
+# config set: (smoke, kind); kind "full", "gpg" (the GP-GOMEA manifests only) or "probe"
+SETS = {"phase1bp": (False, "full"), "phase1bp-gpg": (False, "gpg"),
+        "phase1bp-probe": (False, "probe"), "server-smoke20-1bp": (True, "full"),
+        "server-smoke20-1bp-gpg": (True, "gpg"), "server-smoke20-1bp-probe": (True, "probe")}
+NAMES = {"full": list(design.MANIFESTS), "gpg": design.GPG_MANIFESTS, "probe": list(design.PROBE)}
 
 
 def load(path):
     return json.loads(path.read_text())
-
-
-def partners(phase: str, span: str) -> list[str]:
-    return [f"summaries:{phase}/{phase}-sr:BASE-TLS:{D6}:{span}",
-            f"summaries:{phase}/{phase}-sr-100K:BASE-TLS-100K:{D6}:{span}",
-            f"summaries:{phase}/{phase}-sr-Dow:BASE-TLS:Dow:{span}"]
-
-
-REQUIRES = ["gpgomea-evallimit", f"datasets:{D7}:81-90"] + partners("phase1bk", "81-90")
-SMOKE_REQUIRES = (["gpgomea-evallimit", f"datasets:{D7}:1-2"]
-                  + partners("server-smoke19-1bk", "1-2"))
 
 
 def stage1(q: Path) -> list[Path]:
@@ -52,51 +45,89 @@ def stage1(q: Path) -> list[Path]:
                                     if not f.name.startswith("gp-ext-"))
 
 
+def _want(q):
+    smoke, kind = SETS[q]
+    if kind == "probe":
+        return {m: design.probe_manifest(m, smoke) for m in design.PROBE}
+    return {m: design.manifest(m, smoke) for m in NAMES[kind]}
+
+
 # ---- the configuration
 
 
-@pytest.mark.parametrize("q, smoke", list(SETS.items()))
-def test_the_configs_are_the_design(q, smoke):
+@pytest.mark.parametrize("q", list(SETS))
+def test_the_configs_are_the_design(q):
+    smoke, kind = SETS[q]
     d = CONFIGS / q
-    assert sorted(f.name for f in d.iterdir()) == sorted(["spec.json", *design.MANIFESTS])
-    assert [f.name for f in stage1(d)] == design.MANIFESTS
-    for m in design.MANIFESTS:
-        assert load(d / m) == design.manifest(m, smoke), m
-    phase, dirs = (("smoke20-1bp", design.SMOKE_PARTNER_DIRS) if smoke
-                   else ("1bp", design.REAL_PARTNER_DIRS))
-    assert load(d / "spec.json") == design.spec(phase, dirs)
+    assert sorted(f.name for f in d.iterdir()) == sorted(["spec.json", *NAMES[kind]])
+    assert [f.name for f in stage1(d)] == NAMES[kind]  # the run order of phase_run.sh
+    for m, want in _want(q).items():
+        assert load(d / m) == want, m
+    if kind == "probe":
+        assert load(d / "spec.json") == design.probe_spec(
+            "smoke20-1bp-probe" if smoke else "1bp-probe")
+    else:
+        phase, dirs = (("smoke20-1bp", design.SMOKE_PARTNER_DIRS) if smoke
+                       else ("1bp", design.REAL_PARTNER_DIRS))
+        assert load(d / "spec.json") == design.spec(phase, dirs)
+
+
+def test_the_gpg_config_is_the_full_config_without_sb():
+    """round20b runs 1bp with phase1bp-gpg: the same spec, and the same GP-GOMEA manifests (so
+    the same result directories) as phase1bp, which round20c then runs in full."""
+    for full, part in (("phase1bp", "phase1bp-gpg"),
+                       ("server-smoke20-1bp", "server-smoke20-1bp-gpg")):
+        for f in (CONFIGS / part).iterdir():
+            assert load(f) == load(CONFIGS / full / f.name), f
+
+
+def _arms():
+    seen = {}
+    for f in stage1(CONFIGS / "phase1bp"):
+        for arm, a in load(f)["arms"].items():
+            seen.setdefault(arm, []).append((f.name, a))
+    return seen
 
 
 def test_the_arms_of_the_preregistration():
-    """Linear scaling, +_*_p/, ERC, GOMEA, IMS 4_1, population 64, no generation limit; the
-    training rows of BASE-TLS (train.dat, no --validation); the budgets."""
-    seen = {}
-    for f in stage1(CONFIGS / "phase1bp"):
-        m = load(f)
-        assert m["datasets_dir"] == "../gomea-results/phase1f/datasets"
-        for arm, a in m["arms"].items():
-            seen[arm] = a
+    """Both tools: the server build, +_*_p/ (decision 4), trainval with --validation (decision
+    3; the runner adds the flag), the target standardized, the progress check and the
+    MOSES-style size. GP-GOMEA: linear scaling, ERC, GOMEA, IMS 4_1, population 64 (decision 5).
+    SB: the paper's RDOxLS+LS with population 500, --maxsize 500 and --caching (decisions 2, 6)."""
+    seen = _arms()
+    assert sorted(seen) == sorted(design.ARMS)
+    for arm, uses in seen.items():
+        for _, a in uses:
             assert a["binary"] == "../gomea-results/gpgomea-evallimit-build/gpgomea"
             assert "binary_sha256" not in a  # the server's build has its own hash (step 6b)
-            assert a["train"] == "train"
+            assert a["train"] == "trainval"
             assert a["standardize_target"] is a["progress"] is a["moses_size"] is True
             argv = a["argv"]
-            assert argv[:11] == design.COMMON
             assert argv[argv.index("--functions") + 1] == "+_*_p/"
-            assert "--validation" not in argv
+            assert "--validation" not in argv  # the runner adds it with the split's fraction
             assert "--time" not in argv  # GPG-CPU: in argv_by_dataset
-    assert sorted(seen) == sorted(design.ARMS)
-    ev = {a: seen[a]["argv"][seen[a]["argv"].index("--evaluations") + 1]
-          for a in ("GPG-20K", "GPG-SIZE", "GPG-100K")}
-    assert ev == {"GPG-20K": "20000", "GPG-SIZE": "20000", "GPG-100K": "100000"}
-    assert "--evaluations" not in seen["GPG-CPU"]["argv"]
+            assert "--linearscaling" in argv
+            if arm.startswith("GPG"):
+                assert argv[:11] == design.COMMON
+            else:
+                assert argv[argv.index("--popsize") + 1] == "500"
+                assert argv[argv.index("--maxsize") + 1] == "500"
+                assert "--caching" in argv and "--gomea" not in argv
+    first = {a: uses[0][1] for a, uses in seen.items()}
+    ev = {a: first[a]["argv"][first[a]["argv"].index("--evaluations") + 1]
+          for a in design.ARMS if a != "GPG-CPU"}
+    assert ev == {"GPG-20K": "20000", "GPG-SIZE": "20000", "GPG-100K": "100000",
+                  "SB-LS": "20000", "SB-LS-100K": "100000"}
+    assert "--evaluations" not in first["GPG-CPU"]["argv"]
     for a in ("GPG-20K", "GPG-100K", "GPG-CPU"):
-        h = seen[a]["argv"]
+        h = first[a]["argv"]
         assert h[h.index("--initmaxtreeheight") + 1] == "4"
-    assert "--initmaxtreeheight" not in seen["GPG-SIZE"]["argv"]
-    assert seen["GPG-SIZE"]["argv_by_dataset"] == {
+    assert "--initmaxtreeheight" not in first["GPG-SIZE"]["argv"]
+    assert first["GPG-SIZE"]["argv_by_dataset"] == {  # decision 7
         d: ["--initmaxtreeheight", str(h)] for d, h in design.SIZE_HEIGHT.items()}
-    assert seen["GPG-CPU"]["argv_by_dataset"] == {
+    assert design.SIZE_HEIGHT == {"Air": 5, "Con": 5, "Dow": 5, "EnC": 5, "EnH": 5, "Tow": 6,
+                                  "Yac": 4}
+    assert first["GPG-CPU"]["argv_by_dataset"] == {
         d: ["--time", str(t)] for d, t in design.BASE_TLS_MEDIAN_CPU_S.items()}
 
 
@@ -108,7 +139,7 @@ def test_the_cpu_limits_are_the_round_16_medians():
     assert sum(design.BASE_TLS_MEDIAN_CPU_S.values()) * 10 == 42170  # about 11.7 CPU-h
 
 
-def _fake_datasets(root: Path, splits) -> Path:
+def _fake_datasets(root: Path) -> Path:
     for ds in design.DS7:
         sd = root / ds / "splits"
         sd.mkdir(parents=True)
@@ -116,45 +147,94 @@ def _fake_datasets(root: Path, splits) -> Path:
     return root
 
 
-@pytest.mark.parametrize("q, smoke", list(SETS.items()))
-def test_the_jobs(q, smoke, tmp_path):
-    """The runner's jobs: 270 runs (the smoke 54), one for each (dataset, split, arm), each with
-    the arm's argv plus its dataset flags, the memory limit of its manifest and no validation."""
-    ddir = _fake_datasets(tmp_path / "data", None)
+def _jobs(q, tmp_path):
+    ddir = _fake_datasets(tmp_path / "data")
     jobs = []
     for f in stage1(CONFIGS / q):
         m = {**load(f), "datasets_dir": str(ddir)}
         for j in gpg.expand(m, tmp_path / "out", REPO):
-            assert j["mem_limit_mb"] == design.MB[f.name]
-            assert j["wall_cap_s"] == (design.SMOKE_WALL_CAP_S if smoke
-                                       else design.WALL_CAP_S[f.name])
-            assert j["moses_size"] and j["progress"] and j["standardize_target"]
-            assert "--validation" not in j["argv"]
-            assert j["train_file"].endswith("train_std.dat")
+            j["_manifest"] = f.name
             jobs.append(j)
+    return jobs
+
+
+@pytest.mark.parametrize("q", ["phase1bp", "server-smoke20-1bp"])
+def test_the_jobs(q, tmp_path):
+    """The runner's jobs: 400 runs (the smoke 80), one for each (dataset, split, arm), each with
+    the arm's argv plus its dataset flags, --validation with the split's fraction, trainval and
+    the memory limit of its manifest."""
+    smoke = SETS[q][0]
+    jobs = _jobs(q, tmp_path)
+    for j in jobs:
+        _, _, mb, cap = design.MANIFESTS[j["_manifest"]]
+        assert j["mem_limit_mb"] == mb
+        assert j["wall_cap_s"] == (design.SMOKE_WALL_CAP_S if smoke else cap)
+        assert j["moses_size"] and j["progress"] and j["standardize_target"]
+        assert j["argv"][-2:] == ["--validation", "0.33"]  # the runner adds it last
+        assert j["train_file"].endswith("trainval_std.dat")
+        assert j["src_train_file"].endswith("trainval.dat")
     keys = [(j["task"], j["arm"], j["seed"]) for j in jobs]
     assert len(keys) == len(set(keys))
     splits = design.SMOKE_SPLITS if smoke else design.SPLITS
-    want = {(d, a, s) for a in ("GPG-20K", "GPG-SIZE", "GPG-CPU") for d in design.DS7
+    want = {(d, a, s) for a in ("GPG-20K", "GPG-SIZE", "GPG-CPU", "SB-LS") for d in design.DS7
             for s in splits}
-    want |= {(d, "GPG-100K", s) for d in design.DS6 for s in splits}
+    want |= {(d, a, s) for a in ("GPG-100K", "SB-LS-100K") for d in design.DS6 for s in splits}
     assert set(keys) == want
-    assert len(keys) == (54 if smoke else 270)
+    assert len(keys) == (80 if smoke else 400)
+    assert sum(j["arm"].startswith("SB") for j in jobs) == (26 if smoke else 130)
     cpu = [j for j in jobs if j["arm"] == "GPG-CPU"]
     assert cpu[0]["task"] == "Tow"  # the longest runs start first
     for j in cpu:
         t = design.SMOKE_TIME_S if smoke else design.BASE_TLS_MEDIAN_CPU_S[j["task"]]
-        assert j["argv"][-2:] == ["--time", str(t)]
+        assert j["argv"][-4:-2] == ["--time", str(t)]
+
+
+def test_the_sb_memory_classes():
+    """Decision 2b: the SB runs of each dataset are in one memory class (one manifest); the
+    small datasets have one class for each budget, Air and Tow one class each."""
+    cls = {}
+    for m in design.SB_MANIFESTS:
+        ds, arms, _, _ = design.MANIFESTS[m]
+        for d in ds:
+            for a in arms:
+                assert (d, a) not in cls
+                cls[(d, a)] = m
+    assert {d for d, _ in cls} == set(design.DS7)
+    assert {cls[("Air", a)] for a in design.SB_ARMS} == {"gp-sb3-Air.json"}
+    assert {cls[("Tow", a)] for a in design.SB_ARMS} == {"gp-sb4-Tow.json"}
+    assert ("Dow", "SB-LS-100K") not in cls
+
+
+def test_the_probe_jobs(tmp_path):
+    """The probe: 11 runs. The SB memory probe (decision 2a): SB-LS on Tow and Air, split 81,
+    20,000 evaluations, 24,576 MB. The GP-GOMEA pilot: Con and Yac, old split 1, all 4 arms; Tow,
+    old split 1, GPG-CPU."""
+    jobs = _jobs("phase1bp-probe", tmp_path)
+    keys = {(j["task"], j["arm"], j["seed"]) for j in jobs}
+    assert len(jobs) == len(keys) == 11
+    sb = [j for j in jobs if j["arm"] == "SB-LS"]
+    assert {(j["task"], j["seed"]) for j in sb} == {("Tow", 81), ("Air", 81)}
+    for j in sb:
+        assert j["mem_limit_mb"] == 24576
+        assert j["argv"][j["argv"].index("--evaluations") + 1] == "20000"
+    gp = keys - {(j["task"], "SB-LS", 81) for j in sb}
+    assert gp == ({(d, a, 1) for d in ("Con", "Yac") for a in design.GPG_ARMS}
+                  | {("Tow", "GPG-CPU", 1)})
+    for j in jobs:  # the same argv as the main runs
+        assert j["argv"][-2:] == ["--validation", "0.33"]
 
 
 def test_splits_81_to_90_and_no_extension():
-    m = [load(f) for f in stage1(CONFIGS / "phase1bp")]
-    assert all(x["splits"] == list(range(81, 91)) for x in m)
-    sm = [load(f) for f in stage1(CONFIGS / "server-smoke20-1bp")]
-    assert all(x["splits"] == [1, 2] for x in sm)  # the smoke never uses splits 81-90
-    for q in SETS:
-        assert load(CONFIGS / q / "spec.json")["extend"] is False
+    for q, (smoke, kind) in SETS.items():
+        for f in stage1(CONFIGS / q):
+            s = load(f)["splits"]
+            if smoke:
+                assert set(s) <= {1, 2}, f  # the smoke never uses splits 81-90
+            elif kind != "probe":
+                assert s == list(range(81, 91)), f
         assert not list((CONFIGS / q).glob("*-ext-*.json"))
+        if kind != "probe":
+            assert load(CONFIGS / q / "spec.json")["extend"] is False
 
 
 def test_each_run_has_its_partner_in_round_16():
@@ -171,25 +251,30 @@ def test_each_run_has_its_partner_in_round_16():
 
 
 def test_the_families_of_the_preregistration():
+    """Decision 11: P = every equal-evaluation contrast (4, Holm across the 4); M = GPG-SIZE and
+    GPG-CPU; S = secondary. Dow is out of every verdict (decision 10)."""
     fams = {f["name"]: f for f in load(CONFIGS / "phase1bp" / "spec.json")["contrast_families"]}
     assert list(fams) == ["P", "M", "S", "D", "DD"]
     assert [c[:3] for c in fams["P"]["contrasts"]] == [
         ["gpg20k-vs-basetls", "GPG-20K", "BASE-TLS"],
-        ["gpg100k-vs-basetls100k", "GPG-100K", "BASE-TLS-100K"]]
+        ["gpg100k-vs-basetls100k", "GPG-100K", "BASE-TLS-100K"],
+        ["sb-vs-basetls", "SB-LS", "BASE-TLS"],
+        ["sb100k-vs-basetls100k", "SB-LS-100K", "BASE-TLS-100K"]]
     assert [c[:3] for c in fams["M"]["contrasts"]] == [
         ["gpgsize-vs-basetls", "GPG-SIZE", "BASE-TLS"],
         ["gpgcpu-vs-basetls", "GPG-CPU", "BASE-TLS"]]
     assert all(c[-1] == "test_nmse" for k in ("P", "M") for c in fams[k]["contrasts"])
     assert fams["P"]["role"] == "primary"
     assert fams["M"]["role"] == fams["S"]["role"] == "secondary"
-    assert len(fams["S"]["contrasts"]) == 15
+    assert len(fams["S"]["contrasts"]) == 22
     assert fams["DD"]["problems"] == ["Dow"]
     spec = load(CONFIGS / "phase1bp" / "spec.json")
-    assert spec["pooled_problems"] == design.DS6  # Dow is out of every verdict
+    assert spec["pooled_problems"] == design.DS6
     assert spec["gpgomea_moses_size"] is True and spec["size_terms"] is True
+    assert spec["partners"]["pairs"] == design.PARTNERS
 
 
-def test_the_spec_passes_the_report_checks():
+def test_the_specs_pass_the_report_checks():
     import linkage_report
     import partner_report
     import phase_report
@@ -204,41 +289,73 @@ def test_the_spec_passes_the_report_checks():
 # ---- the plans
 
 
-def test_the_plan():
+def test_the_probe_plan_stops():
+    """Decision 2a: the probe is the first step, then S0, and the plan STOPS (no "then")."""
     p = load(SERVER / "plan20.json")
     assert p["state_dir"] == "server-run20" and "then" not in p
-    s0, step = p["steps"]
+    probe, s0 = p["steps"]
+    assert probe["id"] == "probe" and probe["phase"] == "phase1bp-probe"
+    assert probe["requires"] == design.PROBE_REQUIRES and "config_dir" not in probe
     assert s0 == {"id": "S0", "type": "check", "pytest": {}, "repro": {}}
-    assert step["phase"] == "phase1bp" and "config_dir" not in step
-    assert step["requires"] == REQUIRES
-    assert "DRAFT" in p["description"]
+    assert "STOPS" in p["description"]
+
+
+def test_round20b_runs_the_gpg_arms_then_chains_to_round20c():
+    p = load(SERVER / "plan20b.json")
+    assert p["state_dir"] == "server-run20b" and p["then"] == "round20c"
+    s0, step = p["steps"]
+    assert s0["pytest"] == {"args": design.ROUND20B_PYTEST} and s0["repro"] == {"skip": True}
+    for t in s0["pytest"]["args"]:
+        assert (REPO / t).exists(), t
+    assert step["phase"] == "phase1bp"
+    assert step["config_dir"] == "{repo}/configs/gomea/phase1bp-gpg"
+    assert step["requires"] == design.REQUIRES
+    c = load(SERVER / "plan20c.json")
+    assert c["state_dir"] == "server-run20c" and "then" not in c
+    (full,) = c["steps"]
+    assert full["phase"] == "phase1bp" and "config_dir" not in full
+    assert full["requires"] == design.REQUIRES
 
 
 def test_the_smoke_plan():
     p = load(SERVER / "plan20-smoke.json")
     assert p["state_dir"] == "server-run20-smoke" and "then" not in p
-    s0, partners_step, step = p["steps"]
+    s0, probe, partners_step, gpg_step, full = p["steps"]
     for t in s0["pytest"]["args"]:
         assert (REPO / t).exists(), t
-    assert "tests/gomea/test_round20_runner.py" in s0["pytest"]["args"]
+    assert "tests/gomea/test_round20_sb_manifests.py" in s0["pytest"]["args"]
     assert s0["repro"] == {"only": ["1ae-mux11-GOMEA-s3001"]}
+    assert probe["phase"] == "server-smoke20-1bp-probe"
+    assert probe["requires"] == design.SMOKE_PROBE_REQUIRES
     assert partners_step["phase"] == "server-smoke19-1bk"
-    assert step["phase"] == "server-smoke20-1bp" and step["requires"] == SMOKE_REQUIRES
+    assert gpg_step["phase"] == full["phase"] == "server-smoke20-1bp"
+    assert gpg_step["config_dir"] == "{repo}/configs/gomea/server-smoke20-1bp-gpg"
+    assert gpg_step["requires"] == full["requires"] == design.SMOKE_REQUIRES
 
 
-@pytest.mark.parametrize("plan, q", [("plan20.json", "phase1bp"),
-                                     ("plan20-smoke.json", "server-smoke20-1bp")])
-def test_the_plan_gives_each_manifest_the_per_run_mb_of_its_memory_limit(plan, q):
-    step = load(SERVER / plan)["steps"][-1]
+PHASE_STEPS = [("plan20.json", "probe", "phase1bp-probe"),
+               ("plan20b.json", "phase1bp", "phase1bp-gpg"),
+               ("plan20c.json", "phase1bp", "phase1bp"),
+               ("plan20-smoke.json", "smoke20-probe", "server-smoke20-1bp-probe"),
+               ("plan20-smoke.json", "smoke20-1bp-gpg", "server-smoke20-1bp-gpg"),
+               ("plan20-smoke.json", "smoke20-1bp", "server-smoke20-1bp")]
+
+
+@pytest.mark.parametrize("plan, sid, q", PHASE_STEPS)
+def test_the_plan_gives_each_manifest_the_per_run_mb_of_its_memory_limit(plan, sid, q):
+    step = next(s for s in load(SERVER / plan)["steps"] if s["id"] == sid)
     per = step["manifest_per_run_mb"]
-    assert per == {"gp-CPU.json": 6144}
+    assert step["per_run_mb"] == 2048
     for f in stage1(CONFIGS / q):
         assert per.get(f.name, step["per_run_mb"]) == load(f)["mem_limit_mb"], f
+    assert set(per) <= {f.name for f in stage1(CONFIGS / q)}
 
 
 def test_the_partner_requirements_name_the_partner_directories_of_the_spec():
-    for plan, q in (("plan20.json", "phase1bp"), ("plan20-smoke.json", "server-smoke20-1bp")):
-        step = load(SERVER / plan)["steps"][-1]
+    for plan, sid, q in PHASE_STEPS:
+        if "probe" in q:
+            continue
+        step = next(s for s in load(SERVER / plan)["steps"] if s["id"] == sid)
         dirs = load(CONFIGS / q / "spec.json")["partners"]["dirs"]
         reqs = [r for r in step["requires"] if r.startswith("summaries:")]
         assert ["../gomea-results/" + r.split(":")[1] for r in reqs] == dirs, plan
@@ -250,27 +367,32 @@ def test_the_partner_requirements_name_the_partner_directories_of_the_spec():
         assert n == (26 if "smoke" in plan else 130)
 
 
-def test_no_plan_chains_to_round_20():
+def test_no_plan_chains_to_round20_or_round20b():
+    """The user starts round20, and round20b after the amendment, by hand."""
     for f in SERVER.glob("plan*.json"):
-        assert load(f).get("then") not in ("round20", "smoke20"), f
+        assert load(f).get("then") not in ("round20", "smoke20", "round20b"), f
 
 
-@pytest.mark.parametrize("name, plan", [("round20", "plan20.json"),
-                                        ("smoke20", "plan20-smoke.json")])
-def test_plan_names_resolve(name, plan):
+@pytest.mark.parametrize("name, plan, forward", [
+    ("round20", "plan20.json", ["plan20.json"]),
+    ("smoke20", "plan20-smoke.json", ["plan20-smoke.json"]),
+    ("round20b", "plan20b.json", ["plan20b.json", "plan20c.json"]),
+    ("round20c", "plan20c.json", ["plan20c.json"])])
+def test_plan_names_resolve(name, plan, forward):
     r = subprocess.run(
         ["bash", "-c", f'source tools/server/_common.sh --plan {name}; echo "$PLAN"'],
         cwd=REPO, capture_output=True, text=True, check=True)
     assert r.stdout.strip() == str(SERVER / plan)
     import chain
     assert chain.PLAN_FILES[name] == plan
-    assert [f.name for f in chain.forward(SERVER / plan)] == [plan]
+    assert [f.name for f in chain.forward(SERVER / plan)] == forward
 
 
 @pytest.mark.parametrize("script", ["_common.sh", "start.sh", "stop.sh", "status.sh",
                                     "install_autostart.sh"])
 def test_help_text_names_the_plans(script):
-    assert "round19b|smoke19b|round20|smoke20|FILE" in (SERVER / script).read_text()
+    assert "round19b|smoke19b|round20|smoke20|round20b|round20c|FILE" in (
+        SERVER / script).read_text()
 
 
 # ---- the requirement of the patched build, and the bundle
@@ -301,11 +423,11 @@ def test_the_bundle_holds_the_progress_and_the_build_record(tmp_path, monkeypatc
     import orchestrate
 
     monkeypatch.setattr(orchestrate, "RES", tmp_path)
-    r = orchestrate.Round(SERVER / "plan20.json")
-    d = tmp_path / "phase1bp" / "phase1bp-gp" / "runs" / "Con__GPG-20K__s81"
+    r = orchestrate.Round(SERVER / "plan20c.json")
+    d = tmp_path / "phase1bp" / "phase1bp-gp-sb4-Tow" / "runs" / "Tow__SB-LS__s81"
     d.mkdir(parents=True)
     for f in ("summary.json", "progress.csv", "stdout.txt", "stats_generations.txt",
-              "train_std.dat", "test_std.dat", "train_scaled.csv"):
+              "trainval_std.dat", "test_std.dat", "train_scaled.csv"):
         (d / f).write_text("x\n")
     sr = tmp_path / "server-run"
     sr.mkdir()
@@ -323,7 +445,8 @@ def test_the_bundle_holds_the_progress_and_the_build_record(tmp_path, monkeypatc
 
 
 def test_server_workers(tmp_path):
-    """On the 12-CPU 64 GB server: 2,048 MB gives W 11 (the CPUs), 6,144 MB gives W 9."""
+    """On the server (CPU quota 12, cgroup 65,536 MB; round 19 environment.json): 2,048 MB gives
+    W 11 (the CPUs), 6,144 MB W 9, 8,192 MB W 7, 16,384 MB W 3, 24,576 MB W 2 (memory)."""
     import resources
     s, pr = tmp_path / "sys", tmp_path / "proc"
     for c in range(12):
@@ -337,11 +460,14 @@ def test_server_workers(tmp_path):
     (pr / "meminfo").write_text(f"MemTotal: {4 * 65536 * 1024} kB\n")
     (pr / "self").mkdir()
     (pr / "self/cgroup").write_text("0::/\n")
-    want = {"gp.json": (11, "cpu"), "gp-100K.json": (11, "cpu"), "gp-CPU.json": (9, "memory")}
-    for name, w in want.items():
-        got = resources.decide(s, pr, affinity=set(range(12)),
-                               env={"PER_RUN_MB": str(design.MB[name])})
-        assert (got["workers"], got["limited_by"]) == w, name
+    want = {2048: (11, "cpu"), 6144: (9, "memory"), 8192: (7, "memory"),
+            16384: (3, "memory"), 24576: (2, "memory")}
+    for mb, w in want.items():
+        got = resources.decide(s, pr, affinity=set(range(12)), env={"PER_RUN_MB": str(mb)})
+        assert (got["workers"], got["limited_by"]) == w, mb
+        assert design.server_w(mb) == w[0], mb
+    mbs = {v[2] for v in design.MANIFESTS.values()} | {v[3] for v in design.PROBE.values()}
+    assert mbs <= set(want)
 
 
 FAKE_GP = r"""import json, sys
@@ -361,16 +487,16 @@ out.mkdir(parents=True, exist_ok=True)
 spec = json.loads(Path(sys.argv[3]).read_text())
 with open(Path(__file__).resolve().parents[3] / "gomea-results" / "trace.jsonl", "a") as fh:
     fh.write(json.dumps({"report": sys.argv[1:5], "dirs": sys.argv[5].split(","),
-                         "partners": spec["partners"]["dirs"]}) + "\n")
+                         "partners": spec.get("partners", {}).get("dirs")}) + "\n")
 """
 
 
-def test_the_phase_runs_its_gp_manifests_with_their_own_workers(tmp_path):
-    """The real orchestrate.py and phase_run.sh on the real 1bp config and the phase step of
-    plan20 (the runner and the report are fakes). Without the patched build the step is skipped;
-    with it and the partner summaries, phase_run.sh runs gp.json, gp-100K.json and gp-CPU.json
-    (a phase with GP-GOMEA manifests only), each with its own W, into the result directories of
-    1bp, and the report gets the three directories."""
+def test_the_three_phase_steps_run_their_manifests_with_their_own_workers(tmp_path):
+    """The real orchestrate.py and phase_run.sh on the real configs and the phase steps of
+    plan20 (the probe), plan20b (1bp with config_dir phase1bp-gpg) and plan20c (1bp in full);
+    the runner and the report are fakes. Without the patched build the steps are skipped; with
+    it and the partner summaries, each step runs its manifests in the registered order, each with
+    the W of its memory limit, and the report gets their result directories."""
     repo, res = tmp_path / "pyMoses", tmp_path / "gomea-results"
     (repo / "tools" / "server").mkdir(parents=True)
     res.mkdir()
@@ -385,10 +511,15 @@ def test_the_phase_runs_its_gp_manifests_with_their_own_workers(tmp_path):
     (g / "phase_report.py").write_text(FAKE_REPORT)
     (repo / ".venv" / "bin").mkdir(parents=True)
     (repo / ".venv" / "bin" / "python").symlink_to(sys.executable)
-    shutil.copytree(CONFIGS / "phase1bp", repo / "configs" / "gomea" / "phase1bp")
-    step = dict(load(SERVER / "plan20.json")["steps"][1], id="p")
-    step["requires"] = [x for x in step["requires"] if not x.startswith("datasets:")]
-    plan = {"name": "t20", "state_dir": "server-run20-t", "steps": [step]}
+    for q in ("phase1bp", "phase1bp-gpg", "phase1bp-probe"):
+        shutil.copytree(CONFIGS / q, repo / "configs" / "gomea" / q)
+    steps = []
+    for plan, sid, _ in PHASE_STEPS[:3]:
+        st = dict(next(s for s in load(SERVER / plan)["steps"] if s["id"] == sid),
+                  id=plan.split(".")[0])
+        st["requires"] = [x for x in st["requires"] if not x.startswith("datasets:")]
+        steps.append(st)
+    plan = {"name": "t20", "state_dir": "server-run20-t", "steps": steps}
     (repo / "tools" / "server" / "plan-t20.json").write_text(json.dumps(plan))
     env = {k: v for k, v in os.environ.items()
            if k not in ("RETRY_FAILED", "REPRO_ONLY", "PLAN", "ORCH_CHAINED", "MAX_WORKERS",
@@ -400,13 +531,14 @@ def test_the_phase_runs_its_gp_manifests_with_their_own_workers(tmp_path):
 
     def orchestrate():
         shutil.rmtree(sd, ignore_errors=True)
+        (res / "trace.jsonl").unlink(missing_ok=True)
         subprocess.run([sys.executable, "tools/server/orchestrate.py", "--plan",
                         "tools/server/plan-t20.json"], cwd=repo, env=env, capture_output=True,
                        text=True, timeout=120, check=True)
-        return load(sd / "state.json")["steps"]["p"]
+        return load(sd / "state.json")["steps"]
 
     st = orchestrate()
-    assert st["status"] == "skipped" and "not built" in st["reason"]
+    assert all(v["status"] == "skipped" and "not built" in v["reason"] for v in st.values())
     (res / "server-run").mkdir()
     (res / "server-run" / "gpgomea-evallimit-build.json").write_text(
         json.dumps({"ok": True, "exact": True}))
@@ -415,8 +547,10 @@ def test_the_phase_runs_its_gp_manifests_with_their_own_workers(tmp_path):
     b.write_text("#!/bin/sh\n")
     b.chmod(0o755)
     st = orchestrate()
-    assert st["status"] == "skipped" and "60 BASE-TLS summaries missing" in st["reason"]
-    for q in step["requires"][1:]:
+    assert st["plan20"]["status"] == "done", st  # the probe needs no partner
+    for k in ("plan20b", "plan20c"):
+        assert st[k]["status"] == "skipped" and "60 BASE-TLS summaries missing" in st[k]["reason"]
+    for q in steps[1]["requires"][1:]:
         _, rel, arm, names, span = q.split(":")
         lo, hi = (int(x) for x in span.split("-"))
         for a in names.split(","):
@@ -426,22 +560,32 @@ def test_the_phase_runs_its_gp_manifests_with_their_own_workers(tmp_path):
                 (d / "summary.json").write_text(json.dumps(
                     {"task": a, "arm": arm, "seed": k, "status": "ok"}))
     st = orchestrate()
-    assert st["status"] == "done", st
+    assert all(v["status"] == "done" for v in st.values()), st
     trace = [json.loads(x) for x in (res / "trace.jsonl").read_text().splitlines()]
-    runs_, reports = [t for t in trace if "manifest" in t], [t for t in trace if "report" in t]
-    assert [t["manifest"] for t in runs_] == design.MANIFESTS
-    for t in runs_:
-        assert t["mem"] == design.MB[t["manifest"]] and t["out"] == "../gomea-results/phase1bp"
-        assert t["name"] == f"phase1bp-{t['manifest'][:-5]}"
-        assert t["arms"] == design.arms_of(t["manifest"])
-    (rep,) = reports
-    assert rep["dirs"] == [f"../gomea-results/phase1bp/phase1bp-{x}"
-                           for x in ("gp", "gp-100K", "gp-CPU")]
-    assert rep["report"][3] == "../gomea-results/phase1bp/report-stage1"
-    assert rep["partners"] == design.REAL_PARTNER_DIRS
     events = [json.loads(x) for x in (sd / "events.jsonl").read_text().splitlines()]
-    wd = [(e.get("manifest"), e["per_run_mb"], e["workers"]) for e in events
+    wd = [(e["phase"], e.get("manifest"), e["per_run_mb"], e["workers"]) for e in events
           if e["event"] == "workers_decision"]
-    assert [x[:2] for x in wd] == [(None, 2048), ("gp-CPU.json", 6144)]
-    # gp.json and gp-100K.json run with the step's W, gp-CPU.json with its own
-    assert [t["workers"] for t in runs_] == [wd[0][2], wd[0][2], wd[1][2]]
+    runs_ = [t for t in trace if "manifest" in t]
+    reports = [t for t in trace if "report" in t]
+    groups = [("phase1bp-probe", list(design.PROBE)), ("phase1bp", design.GPG_MANIFESTS),
+              ("phase1bp", list(design.MANIFESTS))]
+    i = 0
+    for (phase, names), rep in zip(groups, reports, strict=True):
+        got, i = runs_[i:i + len(names)], i + len(names)
+        assert [t["manifest"] for t in got] == names
+        assert rep["dirs"] == [t["out"] + "/" + t["name"] for t in got]
+        assert rep["report"][3] == f"../gomea-results/{phase}/report-stage1"
+        for t in got:
+            assert t["out"] == f"../gomea-results/{phase}"
+            mb = (design.PROBE[t["manifest"]][3] if phase.endswith("probe")
+                  else design.MANIFESTS[t["manifest"]][2])
+            assert t["mem"] == mb
+            # each manifest runs with the W of its own memory limit
+            want_w = next(w for p, m, per, w in wd if p == phase and per == mb
+                          and m in (None, t["manifest"]))
+            assert t["workers"] == want_w
+    assert i == len(runs_)
+    assert reports[2]["partners"] == design.REAL_PARTNER_DIRS
+    assert reports[0]["partners"] is None  # the probe has no partner
+    assert [t["arms"] for t in runs_[-4:]] == [["SB-LS"], ["SB-LS-100K"], design.SB_ARMS,
+                                               design.SB_ARMS]

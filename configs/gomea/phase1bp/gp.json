@@ -27,7 +27,7 @@
   "arms": {
     "GPG-20K": {
       "binary": "../gomea-results/gpgomea-evallimit-build/gpgomea",
-      "train": "train",
+      "train": "trainval",
       "standardize_target": true,
       "progress": true,
       "moses_size": true,
@@ -51,7 +51,7 @@
     },
     "GPG-SIZE": {
       "binary": "../gomea-results/gpgomea-evallimit-build/gpgomea",
-      "train": "train",
+      "train": "trainval",
       "standardize_target": true,
       "progress": true,
       "moses_size": true,

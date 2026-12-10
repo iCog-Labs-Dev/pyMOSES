@@ -29,7 +29,9 @@
       "GPG-20K": "BASE-TLS",
       "GPG-SIZE": "BASE-TLS",
       "GPG-CPU": "BASE-TLS",
-      "GPG-100K": "BASE-TLS-100K"
+      "GPG-100K": "BASE-TLS-100K",
+      "SB-LS": "BASE-TLS",
+      "SB-LS-100K": "BASE-TLS-100K"
     }
   },
   "contrast_families": [
@@ -46,6 +48,18 @@
         [
           "gpg100k-vs-basetls100k",
           "GPG-100K",
+          "BASE-TLS-100K",
+          "test_nmse"
+        ],
+        [
+          "sb-vs-basetls",
+          "SB-LS",
+          "BASE-TLS",
+          "test_nmse"
+        ],
+        [
+          "sb100k-vs-basetls100k",
+          "SB-LS-100K",
           "BASE-TLS-100K",
           "test_nmse"
         ]
@@ -146,10 +160,54 @@
           "cpu_s"
         ],
         [
+          "sb-vs-basetls-train",
+          "SB-LS",
+          "BASE-TLS",
+          "train_nmse"
+        ],
+        [
+          "sb-vs-basetls-size",
+          "SB-LS",
+          "BASE-TLS",
+          "program_size"
+        ],
+        [
+          "sb-vs-basetls-cpu",
+          "SB-LS",
+          "BASE-TLS",
+          "cpu_s"
+        ],
+        [
+          "sb100k-vs-basetls100k-train",
+          "SB-LS-100K",
+          "BASE-TLS-100K",
+          "train_nmse"
+        ],
+        [
+          "sb100k-vs-basetls100k-size",
+          "SB-LS-100K",
+          "BASE-TLS-100K",
+          "program_size"
+        ],
+        [
+          "sb100k-vs-basetls100k-cpu",
+          "SB-LS-100K",
+          "BASE-TLS-100K",
+          "cpu_s"
+        ],
+        [
           "gpg-gain-100k-vs-20k",
           "GPG-100K",
           "BASE-TLS-100K",
           "GPG-20K",
+          "BASE-TLS",
+          "test_nmse"
+        ],
+        [
+          "sb-gain-100k-vs-20k",
+          "SB-LS-100K",
+          "BASE-TLS-100K",
+          "SB-LS",
           "BASE-TLS",
           "test_nmse"
         ],
@@ -181,6 +239,18 @@
         [
           "gpg100k-vs-basetls100k",
           "GPG-100K",
+          "BASE-TLS-100K",
+          "test_nmse"
+        ],
+        [
+          "sb-vs-basetls",
+          "SB-LS",
+          "BASE-TLS",
+          "test_nmse"
+        ],
+        [
+          "sb100k-vs-basetls100k",
+          "SB-LS-100K",
           "BASE-TLS-100K",
           "test_nmse"
         ],
@@ -221,6 +291,12 @@
         [
           "dow-gpgcpu-vs-basetls",
           "GPG-CPU",
+          "BASE-TLS",
+          "test_nmse"
+        ],
+        [
+          "dow-sb-vs-basetls",
+          "SB-LS",
           "BASE-TLS",
           "test_nmse"
         ]

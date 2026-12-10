@@ -1,6 +1,12 @@
 # SB comparison: pre-registration DRAFT (2026-12-10)
 
-**Status:** draft, not approved. The agent wrote it. The user chooses the arms and the scale.
+**Status: SUPERSEDED (2026-12-10).** The user chose one round 20 with the GP-GOMEA and the SB
+arms. The merged text is `SERVER-ROUND20-PREREGISTRATION.md`; its decisions replace the choices
+below. The manifests of `configs/gomea/sb-comparison/` moved to `configs/gomea/phase1bp/`
+(`gp-sb*.json`). This file stays as the record of the first draft.
+
+**Status before the merge:** draft, not approved. The agent wrote it. The user chooses the arms
+and the scale.
 Facts on the implementation and the papers: `SB-COMPARISON-FEASIBILITY.md`.
 
 **Merge note:** another agent prepares a C++ GP-GOMEA comparison as

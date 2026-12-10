@@ -1,5 +1,5 @@
-"""Server round 20 (``SERVER-ROUND20-PREREGISTRATION.md``, a DRAFT): the additions for C++
-GP-GOMEA against BASE-TLS.
+"""Server round 20 (``SERVER-ROUND20-PREREGISTRATION.md``): the additions for C++ GP-GOMEA
+against BASE-TLS.
 
 * ``gpgomea_sr_runner.py``: the arm keys ``"argv_by_dataset"`` (the time limit of GPG-CPU, the
   height of GPG-SIZE) and ``"moses_size"`` (the MOSES-style size of the program).
@@ -226,7 +226,8 @@ def _tiny_data(root: Path) -> Path:
         rows.append([x1, x2, 3 + 2 * x1 / (1 + x2) + rng.gauss(0, 0.1)])
     sd = root / "T" / "splits" / "s1"
     sd.mkdir(parents=True)
-    parts = {"train": rows[:30], "val": rows[30:45], "test": rows[45:]}
+    parts = {"train": rows[:30], "val": rows[30:45], "test": rows[45:],
+             "trainval": rows[:45]}  # the round 20 arms read trainval (decision 3)
     for name, rs in parts.items():
         (sd / f"{name}.csv").write_text("x1,x2,y\n" + "".join(
             ",".join(map(repr, r)) + "\n" for r in rs))
@@ -243,7 +244,7 @@ def test_the_round_20_argv_on_the_real_patched_binary(tmp_path, arm):
     exactly at its limit (the progress check of the runner) and its program parses."""
     if gpg.file_sha256(LOCAL_PATCHED) != LOCAL_PATCHED_SHA:
         pytest.skip("the local build is not the phase 1bn binary")
-    argv, by_ds, _ = design.ARMS[arm]
+    argv, by_ds = design.ARMS[arm]
     argv = list(argv)
     argv[argv.index("--evaluations") + 1] = "500"
     m = {"name": "t", "datasets_dir": str(_tiny_data(tmp_path / "data")), "datasets": ["T"],

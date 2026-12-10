@@ -897,3 +897,16 @@ user confirms it.
   recommendation" (fix F1, F2, F4 and F8; F3 answered by the local smoke; leave the other nits).
   A1 records the value-0 rule of both moves (decoded value, not code) and defers the mechanism
   check to local re-runs with `--gomea-log-best-genes 1` after the round.
+* **Round 20 decisions (2026-12-10), origin: the user (relayed by the main agent; recorded
+  verbatim in `SERVER-ROUND20-PREREGISTRATION.md`, "The user's decisions"):** (1) one round 20
+  with both the GP-GOMEA and the SB arms; (2) SB keeps `--caching`, with a server memory probe as
+  the first step (SB on Tow and Air, 20,000 evaluations, split 81, 24,576 MB; then the plan stops
+  and the user approves the per-run limits and worker counts as an amendment), memory limits per
+  dataset, and SB in its own step after the GP-GOMEA arms with few workers; (3) train +
+  validation with `--validation` for both tools; (4) the function set `+_*_p/` for both tools;
+  (5) GP-GOMEA population 64; (6) SB population 500 and `--maxsize 500`; (7) GPG-SIZE heights Yac
+  4, Tow 6, others 5; (8) GPG-CPU at 20,000 only, no SB equal-CPU arm; (9) no SB size-limited arm,
+  report SB sizes; (10) Dow descriptive only; (11) families P (the four equal-evaluation
+  contrasts, Holm), M (GPG-SIZE, GPG-CPU), S (secondary), the verdict rule of round 19. **Not an
+  approval to run:** the merged pre-registration waits for the user's answer on blocker O1 (`p/`
+  has no inverse in the SB code) and for the user's approval of the text.

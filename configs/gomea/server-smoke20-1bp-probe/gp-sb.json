@@ -1,33 +1,25 @@
 {
-  "name": "sb-ls-Dow",
-  "datasets_dir": "../gomea-results/phase1bn/datasets",
+  "name": "server-smoke20-1bp-probe-gp-sb",
+  "datasets_dir": "../gomea-results/phase1f/datasets",
   "datasets": [
-    "Dow"
+    "Tow",
+    "Air"
   ],
   "splits": [
-    81,
-    82,
-    83,
-    84,
-    85,
-    86,
-    87,
-    88,
-    89,
-    90
+    1
   ],
-  "wall_cap_s": 36000,
-  "mem_limit_mb": 16384,
+  "wall_cap_s": 300,
+  "mem_limit_mb": 24576,
   "arms": {
     "SB-LS": {
-      "binary": "../gomea-results/phase1bn/gpgomea-build/gpgomea",
-      "binary_sha256": "96d5c8cc572e0d235c0444c80352c11f477117bfe03d2759c15daf9015eb323d",
-      "train": "train",
+      "binary": "../gomea-results/gpgomea-evallimit-build/gpgomea",
+      "train": "trainval",
       "standardize_target": true,
       "progress": true,
+      "moses_size": true,
       "argv": [
         "--functions",
-        "+_-_*_aq",
+        "+_*_p/",
         "--erc",
         "--popsize",
         "500",
@@ -53,7 +45,7 @@
         "--linearscaling",
         "--caching",
         "--evaluations",
-        "20000",
+        "1000",
         "--generations",
         "-1"
       ]

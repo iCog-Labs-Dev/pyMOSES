@@ -1,6 +1,6 @@
 {
   "name": "server-round20-smoke",
-  "description": "Smoke test of round 20 (a local rehearsal): limited pytest (tests/server and the tests of the round 20 runner and report), the mux11 repro run, then the partners in miniature (smoke19-1bk: configs/gomea/server-smoke19-1bk, BASE-TLS and BASE-TLS-100K of round 16, old splits 1 and 2, 1,000 and 2,000 evaluations), then 1bp in miniature (configs/gomea/server-smoke20-1bp: the same three manifests, arms and keys, old splits 1 and 2, 1,000 and 2,000 evaluations, GPG-CPU 5 s, a wall cap of 300 s; the spec reads the partners of smoke19-1bk). The smoke never uses splits 81-90. Uses its own state dir, so it never marks real steps done.",
+  "description": "Smoke test of round 20 (a local rehearsal of the three plans in one plan): limited pytest, the mux11 repro run, the probe in miniature (configs/gomea/server-smoke20-1bp-probe: old split 1, 1,000 and 2,000 evaluations, GPG-CPU 5 s), the partners in miniature (smoke19-1bk: BASE-TLS and BASE-TLS-100K of round 16, old splits 1 and 2), then 1bp in miniature twice: the GP-GOMEA manifests only (configs/gomea/server-smoke20-1bp-gpg), then the full config (configs/gomea/server-smoke20-1bp, with the SB manifests). Old splits 1 and 2, a wall cap of 300 s. The smoke never uses splits 81-90. It uses its own state dir, so it never marks real steps done.",
   "state_dir": "server-run20-smoke",
   "steps": [
     {
@@ -10,6 +10,7 @@
         "args": [
           "tests/server",
           "tests/gomea/test_round20_runner.py",
+          "tests/gomea/test_round20_sb_manifests.py",
           "tests/gomea/test_phase1bn_runner.py",
           "tests/gomea/test_round16_report.py"
         ]
@@ -18,6 +19,20 @@
         "only": [
           "1ae-mux11-GOMEA-s3001"
         ]
+      }
+    },
+    {
+      "id": "smoke20-probe",
+      "type": "phase",
+      "phase": "server-smoke20-1bp-probe",
+      "requires": [
+        "gpgomea-evallimit",
+        "datasets:Air,Con,Tow,Yac:1-1"
+      ],
+      "per_run_mb": 2048,
+      "manifest_per_run_mb": {
+        "gp-CPU.json": 6144,
+        "gp-sb.json": 24576
       }
     },
     {
@@ -34,9 +49,7 @@
       }
     },
     {
-      "id": "smoke20-1bp",
       "type": "phase",
-      "phase": "server-smoke20-1bp",
       "requires": [
         "gpgomea-evallimit",
         "datasets:Air,Con,Dow,EnC,EnH,Tow,Yac:1-2",
@@ -45,8 +58,31 @@
         "summaries:server-smoke19-1bk/server-smoke19-1bk-sr-Dow:BASE-TLS:Dow:1-2"
       ],
       "per_run_mb": 2048,
+      "id": "smoke20-1bp-gpg",
+      "phase": "server-smoke20-1bp",
+      "config_dir": "{repo}/configs/gomea/server-smoke20-1bp-gpg",
       "manifest_per_run_mb": {
         "gp-CPU.json": 6144
+      }
+    },
+    {
+      "type": "phase",
+      "requires": [
+        "gpgomea-evallimit",
+        "datasets:Air,Con,Dow,EnC,EnH,Tow,Yac:1-2",
+        "summaries:server-smoke19-1bk/server-smoke19-1bk-sr:BASE-TLS:Air,Con,EnC,EnH,Tow,Yac:1-2",
+        "summaries:server-smoke19-1bk/server-smoke19-1bk-sr-100K:BASE-TLS-100K:Air,Con,EnC,EnH,Tow,Yac:1-2",
+        "summaries:server-smoke19-1bk/server-smoke19-1bk-sr-Dow:BASE-TLS:Dow:1-2"
+      ],
+      "per_run_mb": 2048,
+      "id": "smoke20-1bp",
+      "phase": "server-smoke20-1bp",
+      "manifest_per_run_mb": {
+        "gp-CPU.json": 6144,
+        "gp-sb1-small.json": 8192,
+        "gp-sb2-small-100K.json": 8192,
+        "gp-sb3-Air.json": 16384,
+        "gp-sb4-Tow.json": 24576
       }
     }
   ]

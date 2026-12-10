@@ -1,24 +1,65 @@
 # Server round 20: pre-registration (2026-12-10)
 
-**Status: DRAFT, NOT APPROVED.** Do not run the round or the pilot before the user approves this
-text. The agent wrote the details. The open choices for the user are in "Open choices" (C1 to
-C7). Built on branch `build/round20-gpgomea` (clone `pyMoses-gpg`), from `62c7b34`.
+**Status: DRAFT with the user's decisions of 2026-12-10. NOT APPROVED for the run.** Do not start
+the round before the user decides the blocker O1 ("Open items") and approves this text. The
+round has two tools of the authors' C++ code base: GP-GOMEA (the draft of clone `pyMoses-gpg`)
+and SB, semantic backpropagation with RDO (the draft of clone `pyMoses-sb`,
+`SB-COMPARISON-PREREGISTRATION.md`, now merged here). Built on branch `build/round20-gpgomea`
+(clone `pyMoses-gpg`), from `62c7b34`; the SB commit `1e6d2a7` came in by cherry-pick.
 
-**The user's request (2026-12-10):** compare pyMoses BASE-TLS with the authors' C++ GP-GOMEA on
-paired data, on the server.
+**The user's requests (2026-12-10):** compare pyMoses BASE-TLS with the authors' C++ GP-GOMEA on
+paired data, on the server; compare BASE-TLS with an existing SB system (RDO with linear scaling,
+GECCO 2019) on paired data.
 
-**Origin of the ideas:**
+## The user's decisions (2026-12-10, verbatim as relayed to the agent)
+
+1. One round 20 with both the GP-GOMEA and the SB arms.
+2. SB keeps `--caching` (the user wants no risk that removing it changes results). Memory plan,
+   all three parts:
+   a. A server memory probe as the FIRST step of the round: SB on Tow and Air, 20,000
+      evaluations, split 81, per-run limit 24,576 MB, record the peak RSS. Then the plan STOPS.
+      The user approves the per-run limits and the worker counts (an amendment, as round 17
+      amendment A3), and then the main phases start. Fold the GP-GOMEA pilot checks of the
+      draft (exact evaluation counts, GPG-CPU wall time, size field, GPG-SIZE size on Con) into
+      this server pilot step; also add a check for the "NaN in the linear-scaling match" gap.
+   b. Memory limits per dataset (small datasets many in parallel, Tow and Air few).
+   c. SB in its own phase/step after the GP-GOMEA arms, with few workers.
+3. Training rows: train + validation with `--validation` for BOTH GP-GOMEA and SB (as phase
+   1bn), because BASE-TLS uses the validation rows to select its final program.
+4. Function set `+_*_p/` for both tools. Note that the SB paper used `+ − × AQ`.
+5. GP-GOMEA population 64.
+6. SB population 500 and `--maxsize 500` (paper settings).
+7. GPG-SIZE with heights per dataset (Yac 4, Tow 6, others 5).
+8. GPG-CPU at the 20,000 level only. No SB equal-CPU arm.
+9. No SB size-limited arm. Report SB program sizes.
+10. Dow descriptive only.
+11. Families: P = all equal-evaluation primary contrasts (GPG-20K, GPG-100K, SB-LS, SB-LS-100K
+    against their BASE-TLS partners; Holm over the family); M = GPG-SIZE and GPG-CPU; S =
+    secondary. Verdict rule as round 19.
+
+## Open items for the user
+
+| # | Item | Status | Agent proposal |
+|---|---|---|---|
+| **O1** | **SB cannot use `p/` (BLOCKER).** Decision 4 gives SB `+_*_p/`. In the source, the protected division `p/` (`OpNewProtectedDivision.h`) has no `Invert`. The base `Operator::Invert` throws `NotImplementedException` (`src/Operators/Operator.cpp:45-47`). Semantic backpropagation calls `parent->op->InvertAndPostproc` for each ancestor of the chosen node (`src/Genotype/Node.cpp:341`), and no code catches the exception (the only `catch` is in `src/Utils/KDTree.cpp:100`). So an SB run stops with an uncaught exception at the first RDO step whose node has a `p/` ancestor. With `--sbrdo 1.0` and random trees, the agent expects every SB run to fail in its first generation. This is from reading only; the agent did not run it (no SB runs on the local machine). `aq`, `+`, `-` and `*` have `Invert`. | The configs follow decision 4 (`+_*_p/`) until the user decides. | SB uses `+_*_aq` (the user's set with AQ in place of `p/`; AQ is a / sqrt(1 + b²)). GP-GOMEA keeps `+_*_p/`. Alternatives: the paper's `+_-_*_aq`; or a new `Invert` for `p/` in the authors' code (not proposed: it changes the tool). |
+| O2 | **Count the RDO constant inserts (the NaN gap, decision 2a).** The binary and its logs do not show it (below, "Known risk: NaN in the library match"). | Not in the probe. | Diagnostic build D1 (below). The user chooses D1 or "no count". |
+
+## Origin of the items
 
 | Item | Origin |
 |---|---|
 | The comparison of BASE-TLS with C++ GP-GOMEA, on paired data | The user (2026-12-10) |
-| GPG-20K and GPG-100K (equal evaluations at both budgets) | Agent proposal, from the user's request |
-| GPG-SIZE (a template height near the BASE-TLS size) and its heights | Agent proposal; the heights are a user choice (C3) |
-| GPG-CPU (equal CPU time for each data set) | Agent proposal; a user choice (C4) |
-| The function set `+_*_p/`, the training rows, population 64 | Agent proposal; user choices C1, C2 and C5 |
-| The MOSES-style size of a GP-GOMEA program | Agent-written (new) |
-| The exact evaluation limit of GP-GOMEA | Phase 1bn, amendment A1 (agent; approved by the user on 2026-12-01) |
-| The Dow rule, the families, the estimate, the pilot gate | Agent-written, as in rounds 17 to 19 |
+| The comparison of BASE-TLS with an existing SB system (RDO with LS, GECCO 2019) | The user (2026-12-10) |
+| Decisions 1 to 11 above | The user (2026-12-10) |
+| GPG-20K, GPG-100K, SB-LS, SB-LS-100K (equal evaluations at both budgets) | The user (2026-12-10; the SB request; for GP-GOMEA an agent proposal from the request) |
+| GPG-SIZE and GPG-CPU as arms; their details | Agent proposals; the heights and the 20,000 level are user decisions 7 and 8 |
+| The SB-LS argv (paper Table 1, RDOxLS+LS) | Agent-written (clone `pyMoses-sb`), with user decisions 4 and 6 |
+| The MOSES-style size of a program of the C++ tools | Agent-written (new) |
+| The exact evaluation limit of the C++ binary | Phase 1bn, amendment A1 (agent; approved by the user on 2026-12-01) |
+| The memory classes of the SB manifests, the probe layout, the three plans | Agent-written, from user decision 2 |
+| The SB secondary contrasts and the SB budget interaction in S | Agent proposal (the user named S as "secondary" only) |
+| Blocker O1 and option D1 | Agent (from reading the source, 2026-12-10) |
+| The Dow rule, the estimate, the gate | Agent-written, as in rounds 17 to 19 |
 
 ## Why
 
@@ -29,22 +70,24 @@ paired data, on the server.
     0.623, lower on 48 of 50 pairs, 5 data sets without Dow and Yac);
   * at 1,000 s (splits 1–10), BASE-TLS tied GP-GOMEA with linear scaling (F7: 0.941), with about
     400 times fewer evaluations; GP-GOMEA was better on Air and Con, BASE-TLS on EnC, EnH and Dow.
-* **What phase 1bn did not do:** 100,000 evaluations; a size match; a CPU match on the server; the
-  BASE-TLS training rows for GP-GOMEA (it trained on train + validation, with its own random
-  validation rows); Yacht in the comparison with linear scaling (Yacht was removed after A2).
-* This round asks the same question on the server, paired with the round 16 BASE-TLS runs, at both
-  budgets and under two more matches (size and CPU).
+* **SB (`SB-COMPARISON-FEASIBILITY.md`):** the GECCO 2019 paper reports RDOxLS+LS as its best GP
+  variant on our data sets (100 generations or 1,000 s, population 500). The same code base has
+  it, and the phase 1bn binary runs it from the CLI. A local smoke (4 runs, `+_-_*_aq`) gave 2
+  full runs (Yac, Dow) and 2 runs out of memory at 3,500 MB (Air, Tow), because of `--caching`.
+* **What phase 1bn did not do:** 100,000 evaluations; a size match; a CPU match on the server;
+  Yacht in the comparison with linear scaling; SB.
 
 **Questions:**
 
 1. At equal evaluations (20,000 and 100,000), is C++ GP-GOMEA better or worse than BASE-TLS on
-   test NMSE?
+   test NMSE? Is SB-LS better or worse?
 2. When GP-GOMEA can build programs of about the BASE-TLS size, does the result change?
 3. At equal CPU time, is GP-GOMEA better or worse than BASE-TLS?
 4. What do the arms cost in size, CPU and the train–test gap?
 
-**Expected (agent, from phase 1bn):** GPG-20K worse than BASE-TLS; GPG-CPU a tie, or a split by
-data set. This is not a rule. It only shows what a surprise would be.
+**Expected (agent, from phase 1bn and the paper):** GPG-20K worse than BASE-TLS; GPG-CPU a tie,
+or a split by data set; SB-LS at much larger size and CPU than BASE-TLS. This is not a rule. It
+only shows what a surprise would be.
 
 ## Data
 
@@ -52,203 +95,311 @@ data set. This is not a rule. It only shows what a surprise would be.
 * **Splits:** 81–90, the same split files as the round 16 BASE-TLS runs (on the server:
   `../gomea-results/phase1f/datasets`, built by `setup.sh`; the `.dat` files are the GP-GOMEA
   form of the same rows).
-* **Training rows:** GP-GOMEA trains on `train.dat` of the split, the rows on which BASE-TLS
-  trains. There is no `--validation` (C2). It is tested on `test.dat`, the BASE-TLS test rows.
-* **Target:** standardized as the MOSES arm does it, y' = 10 (y − mean) / sd of the training rows
+* **Training rows (decision 3):** both tools read `trainval.dat` of the split (the train rows,
+  then the validation rows) with `--validation f`, f = `gpgomea_validation_fraction` of
+  `splits.json` (the runner key `"train": "trainval"`, as phase 1bn). The tool then holds out
+  n_val rows at random with its own seeded RNG (`EvolutionState.cpp:19-31`). So it trains on as
+  many rows as BASE-TLS, but not on the same rows, and it validates on other rows than `val.csv`.
+  It is tested on `test.dat`, the BASE-TLS test rows.
+  * **GP-GOMEA (IMS 4_1):** the validation rows choose the reported program among the elitists
+    of the IMS runs (`IMSHandler::GetFinalElitist`, `IMSHandler.cpp:179-203`).
+  * **SB (tree GP, no `--ims`):** the source supports `--validation` on this path: the hold-out
+    is in `EvolutionState`, before the search, and the SB library and RDO use `TrainX` only. But
+    without `--ims` there is one run (`IMSHandler.cpp:28-29`), so one elitist, and the validation
+    rows choose nothing. For SB, decision 3 only changes the training rows (a random 2/3 of
+    trainval, in place of `train.csv`). The stdout and the summary get the validation fit.
+* **Target:** standardized as the MOSES arm does it, y' = 10 (y − mean) / sd of `train.csv`
   (`"standardize_target": true`, as phase 1bn). An affine map does not change an NMSE.
 * **Pairing:** each run pairs with the round 16 run of the same data set and split: GPG-20K,
-  GPG-SIZE and GPG-CPU with BASE-TLS, GPG-100K with BASE-TLS-100K (`../gomea-results/phase1bk/`).
+  GPG-SIZE, GPG-CPU and SB-LS with BASE-TLS; GPG-100K and SB-LS-100K with BASE-TLS-100K
+  (`../gomea-results/phase1bk/`).
 
-## The GP-GOMEA build
+## The build
 
 * GP-GOMEA@750220c with the exact evaluation limit of phase 1bn
   (`docs/gomea/phase1bn-results/GPGOMEA-EVALLIMIT.md`, patch SHA-256 `e0f47bb9…3bb`). The stock
-  binary checks `--evaluations` only once per IMS cycle and goes up to 26 % over the limit.
-* **On the server:** `setup.sh` step 6b (new) clones the step 6 source, applies the patch, builds
+  binary checks `--evaluations` only once per IMS cycle (GOMEA) or generation (tree GP). The patch
+  gives +inf without an evaluation after the limit, in the path of GOMEA and of tree GP.
+* **On the server:** `setup.sh` step 6b clones the step 6 source, applies the patch, builds
   with the toolchain route of step 6 into `../gomea-results/gpgomea-evallimit-build/gpgomea`, and
-  runs `tools/server/gpgomea_evallimit_smoke.py`: Yac split 1, seed 7, the round 20 setting,
-  `--evaluations 5000`. The search must stop at exactly 5,000 (the stdout count 5,001). The
-  output is compared with the local patched binary (SHA-256 `96d5c8cc…323d`); a difference is a
-  warning only. The record is `server-run/gpgomea-evallimit-build.json`.
-* **The requirement `gpgomea-evallimit`:** the step runs only when that record says `ok` and
+  runs `tools/server/gpgomea_evallimit_smoke.py` (Yac split 1, seed 7, `--evaluations 5000`). The
+  search must stop at exactly 5,000 (stdout 5,001). The record is
+  `server-run/gpgomea-evallimit-build.json`.
+* **The requirement `gpgomea-evallimit`:** a phase step runs only when that record says `ok` and
   `exact`, and the binary exists. Else the step is skipped with the reason.
-* The manifests have no `binary_sha256` key: a server build has another hash. The build record
-  keeps the hash, and the bundle keeps the record.
+* Both tools use this one binary. The manifests have no `binary_sha256` key: a server build has
+  another hash. The build record keeps the hash, and the bundle keeps the record.
 
-## Arms (270 GP-GOMEA runs; no new BASE-TLS run)
+## Arms (400 runs: 270 GP-GOMEA, 130 SB; no new BASE-TLS run)
 
-Common argv (all arms): `--linearscaling --functions +_*_p/ --erc --gomea --ims 4_1 --popsize 64
---generations -1`, plus the runner's `--prob symbreg --train <train_std.dat> --test
-<test_std.dat> --seed <split> --parallel 1`. The arm keys: `"train": "train"`,
-`"standardize_target"`, `"progress"` and `"moses_size"` (all true).
+All arms: the keys `"train": "trainval"`, `"standardize_target"`, `"progress"` (the end check:
+the log count is the budget, stdout the budget plus 1) and `"moses_size"` (all true); the runner
+adds `--prob symbreg --train <trainval_std.dat> --test <test_std.dat> --seed <split> --parallel 1`
+before the arm argv, the flags of the data set after it, and `--validation f` at the end.
+
+**GP-GOMEA** (`--linearscaling --functions +_*_p/ --erc --gomea --ims 4_1 --popsize 64
+--generations -1`):
 
 | Arm | Budget | Height | Data sets | Runs | Partner |
 |---|---|---|---|---|---|
 | **GPG-20K** | `--evaluations 20000` | 4 | 7 | 70 | BASE-TLS |
-| **GPG-SIZE** | `--evaluations 20000` | per data set (below, C3) | 7 | 70 | BASE-TLS |
+| **GPG-SIZE** | `--evaluations 20000` | Yac 4, Tow 6, others 5 (decision 7) | 7 | 70 | BASE-TLS |
 | **GPG-100K** | `--evaluations 100000` | 4 | 6 (no Dow) | 60 | BASE-TLS-100K |
-| **GPG-CPU** | `--time T` per data set (below, C4) | 4 | 7 | 70 | BASE-TLS |
+| **GPG-CPU** | `--time T` per data set (below) | 4 | 7 | 70 | BASE-TLS |
 
-**GPG-SIZE heights (C3).** The facts:
+**SB** (the paper's Table 1 with RDOxLS+LS, and decisions 2, 4 and 6):
 
-* BASE-TLS median size at 20,000 (the node count plus `n_terms`, round 16, splits 81–90): Air
-  71.5, Con 65, EnC 64, EnH 66, Tow 153, Yac 39.5, Dow 61.5.
-* GP-GOMEA at height 4 (phase 1bn, GPG-LS-20K): its own node count has medians 23–29 (the
-  template has 31). The MOSES-style size (below) has medians 38–44.5 (Yac 28), about 1.54 times
-  its own count.
-* So the agent expects a MOSES-style size of about 80 at height 5 (63-node template) and about 160
-  at height 6 (127). This is an estimate, not a measurement. The pilot measures it.
-* **Proposal:** Yac 4, Tow 6, the other five data sets 5. On Yac, GPG-SIZE is then the same run
-  as GPG-20K (the same seed and argv: identical results). The alternative is height 5 for all.
+```
+--functions +_*_p/ --erc --popsize 500 --initmaxtreeheight 6 --maxtreeheight 12 --maxsize 500
+--tournament 4 --elitism 1 --subcross 0 --submut 0 --sbrdo 1.0 --unifdepthvar
+--sblibtype p_12_9999_l_n --linearscaling --caching --evaluations N --generations -1
+```
 
-**GPG-CPU time limits (C4).** T is the median CPU seconds of BASE-TLS at 20,000 on that data set
-(round 16, the same server, splits 81–90), rounded: Air 560, Con 425, EnC 320, EnH 345, Tow 1,896,
-Yac 305, Dow 366. GP-GOMEA's `--time` is wall time (`arma::wall_clock`), checked at the top of
-each IMS cycle. Each run has one thread and W is at most the usable CPUs, so wall time is near CPU
-time. The report gives `cpu_s` and the CPU contrast, so a mismatch shows.
+| Arm | Budget | Data sets | Runs | Partner |
+|---|---|---|---|---|
+| **SB-LS** | N = 20,000 | 7 | 70 | BASE-TLS |
+| **SB-LS-100K** | N = 100,000 | 6 (no Dow) | 60 | BASE-TLS-100K |
+
+* The library is population-based, height ≤ 12, size ≤ 9,999 (the authors' example file; the
+  paper gives no cap). `--maxsize 500` is the paper's limit, not a BASE-TLS-like limit.
+* **Blocker O1:** with `+_*_p/` the agent expects every SB run to fail (see "Open items").
+
+**GPG-SIZE heights (decision 7).** BASE-TLS median size at 20,000 (the node count plus
+`n_terms`, round 16, splits 81–90): Air 71.5, Con 65, EnC 64, EnH 66, Tow 153, Yac 39.5, Dow
+61.5. GP-GOMEA at height 4 (phase 1bn) had a MOSES-style size of 38–44.5 (Yac 28). The agent
+expects about 80 at height 5 and about 160 at height 6 (an estimate; the probe measures Con). On
+Yac, GPG-SIZE is the same run as GPG-20K (the same seed and argv: identical results).
+
+**GPG-CPU time limits (decision 8).** T is the median CPU seconds of BASE-TLS at 20,000 on that
+data set (round 16, the same server, splits 81–90), rounded: Air 560, Con 425, EnC 320, EnH 345,
+Tow 1,896, Yac 305, Dow 366. GP-GOMEA's `--time` is wall time, checked at the top of each IMS
+cycle. Each run has one thread and W is less than the CPU quota, so wall time is near CPU time.
+The report gives `cpu_s`, so a mismatch shows.
+
+## The probe (the first step of round 20; decision 2a)
+
+The plan `round20` runs the probe step, then S0, and then it **stops**. The probe step is phase
+`phase1bp-probe` (`configs/gomea/phase1bp-probe/`): 11 runs, the argv and keys of the main arms.
+
+| Manifest | Runs | Limit MB (W) | Purpose |
+|---|---|---|---|
+| `gp.json` | GPG-20K, GPG-SIZE on Con and Yac, old split 1 | 2,048 (11) | GP-GOMEA pilot |
+| `gp-100K.json` | GPG-100K on Con and Yac, old split 1 | 2,048 (11) | GP-GOMEA pilot |
+| `gp-CPU.json` | GPG-CPU on Tow, Con and Yac, old split 1 (full T) | 6,144 (9) | GP-GOMEA pilot |
+| `gp-sb.json` | SB-LS on Tow and Air, split 81, 20,000 evaluations | 24,576 (2) | SB memory probe |
+
+The GP-GOMEA pilot keeps the old split 1 of the draft. The SB probe uses split 81 (decision 2a);
+phase 1bp runs these two runs again in its own directory. Nobody reads an NMSE for the gate.
+
+**Gate (the agent reads the bundle of `round20`):**
+
+1. Every run ends ok (exit 0, no memory error, no wall cap).
+2. GPG-20K, GPG-SIZE, GPG-100K and SB-LS: the search count equals the budget and the progress
+   check passes (log N, stdout N + 1).
+3. GPG-CPU: the wall time is between T and 1.2 T; the report gives `cpu_s` / T.
+4. GP-GOMEA: the peak RSS of each run is at most 50 % of its limit.
+5. SB: the peak RSS of Tow and Air (`ru_maxrss_kb` of the summary). This is a measurement, not a
+   pass or fail. It sets the amendment values.
+6. `moses_style_size` is set in every run (GP-GOMEA and SB).
+7. GPG-SIZE on Con: the size is between 0.67 and 1.5 times the BASE-TLS median (65). If not, the
+   agent proposes another height in the amendment.
+8. `--validation` is on in every run (`val_nmse` is set in the summary).
+9. The NaN gap: not measured by the current binary (O2). With D1, the share of RDO steps that
+   insert the constant after an all-NaN library search.
+
+**Amendment A1 (after the probe; the user approves it before `round20b` starts).** The agent
+writes the probe results and these values. The configs and plans change in one commit; then the
+user starts `round20b` by hand.
+
+| Value | Provisional (in the configs now) | Agent rule for the proposal |
+|---|---|---|
+| Limit and W of `gp-sb1-small.json` (SB-LS: Con, Dow, EnC, EnH, Yac) | 8,192 MB, W 7 | Not probed (decision 2a names Tow and Air only). The local smoke peaks at 20,000: Dow 2,154 MB, Yac 624 MB (train rows, `+_-_*_aq`). Keep 8,192 unless the probe shows more than 3,500 MB on Air. |
+| Limit and W of `gp-sb2-small-100K.json` (SB-LS-100K: Con, EnC, EnH, Yac) | 8,192 MB, W 7 | As above, times 1.5 if the Air or Tow peak grows faster than the evaluations. |
+| Limit and W of `gp-sb3-Air.json` (both SB arms on Air) | 16,384 MB, W 3 | The smallest value of the list ≥ 3 × the Air probe peak. |
+| Limit and W of `gp-sb4-Tow.json` (both SB arms on Tow) | 24,576 MB, W 2 | The smallest value of the list ≥ 3 × the Tow probe peak. |
+| Wall cap of each SB manifest | 36,000 s; Tow 172,800 s | 3 × the longest expected run (from the seconds per evaluation of the last 5,000 evaluations in `progress.csv`). |
+| The SB estimate at 100,000 | below | The probe's time at 20,000 plus 80,000 × the seconds per evaluation at its end. |
+| GPG-SIZE heights | decision 7 | Change only if gate item 7 fails. |
+| A fourth plan | none | If `round20c` is over 20 h, the user may split Tow into its own plan (the rule of rounds 17 to 19). |
+
+Limit list (MB) and W on the server (`resources.py`: W = min(11, floor((65,536 − 6,553) / MB))):
+8,192 → 7; 12,288 → 4; 16,384 → 3; 20,480 → 2; 24,576 → 2; 28,672 → 2; 32,768 → 1; 49,152 → 1.
+"3 × the peak" leaves room for the larger trees of 100,000 evaluations (the trees grow up to
+`--maxsize 500`) and keeps the peak under 50 % at 20,000. If a probe run fails at 24,576 MB, the
+agent reports it and proposes W 1 with a higher limit, or a smaller arm set.
+
+## Known risk: NaN in the library match (decision 2a, O2)
+
+* **What the source shows (read only; not tested).** With `--sblibtype p_12_9999_l_n` (linear
+  library parse and normalization), RDO builds the query `vals` with one value per row: the first
+  non-infinite desired value; a NaN ("any value") row stays NaN (`SubtreeVariator.cpp:274-289`).
+  `SemanticLibrary::GetClosestSubtree` takes the mean of the query (`SemanticLibrary.cpp:256-261`).
+  One NaN row makes the mean NaN, so every distance is NaN, no `dist < best_min_dist` is true, and
+  the search returns no tree with distance infinity (`SemanticLibrary.cpp:299-301`). RDO then
+  inserts the constant (the mean of the non-NaN desired values) when its distance is finite
+  (`SubtreeVariator.cpp:350-352`). The SB discussion agent found this; the merge agent read the
+  same lines and agrees.
+* **Effect:** when NaN rows are frequent, RDO inserts constants in place of library trees. This
+  is the authors' code as published, so it is part of the tool, not of our set-up. But it can
+  make SB-LS weaker than the paper's numbers suggest.
+* **Count:** the binary prints nothing per RDO step, so the logs cannot count it.
+* **D1, the cheapest count (proposal; the user decides):** a diagnostic patch of about 15 lines
+  on top of the exact-limit patch: three counters (RDO steps; library searches that return
+  distance infinity; constant inserts), printed in one stdout line at the end. A second build
+  (`setup.sh` step 6c, `gomea-results/gpgomea-rdodiag-build/`), used only for 2 more probe runs
+  (SB-LS on Con and Yac, old split 1, 20,000 evaluations; less than 10 min). The main runs keep
+  the build of step 6b. Cost: about 2 h of agent work with tests. Without D1, the report says
+  that the count is not known.
 
 ## Differences that remain (every one known to the agent)
 
-1. **Evaluation count.** GP-GOMEA counts each evaluation of a tree with a changed active node,
-   with no memory of earlier trees. BASE-TLS (`--gomea-genotype-memo 1`) does not charge a repeated
-   genotype. So BASE-TLS can see a repeat for free; GP-GOMEA pays for it. GP-GOMEA evaluates the
-   final tree once more for its "Train fit" line; the runner reports the search count
-   (`actual_evals`) and checks that the stdout count is that plus 1.
-2. **Linear scaling.** GP-GOMEA fits a + b·f on its training rows. BASE-TLS fits one
-   least-squares weight to each term of the top-level sum (`--linear-scaling terms`). This is the
-   largest known difference; phase 1bn could not separate it from the search.
-3. **Validation rows.** BASE-TLS picks its reported program among its final candidates on the
-   validation rows (25 % of the data). GP-GOMEA (C2 proposal) reports its best training tree and
-   does not use the validation rows.
-4. **Functions.** pyMoses has + × ÷ after `-n sin -n exp -n log`. GP-GOMEA has no plain
-   division; `p/` is protected (x / (1e-6 + |y|) with the sign of y). MOSES makes a candidate that
-   divides by zero invalid. pyMoses has no minus; it uses negative constants and weights. The
-   proposal `+_*_p/` has no minus either (C1).
-5. **Constants.** GP-GOMEA's ERCs are drawn from ±5 · max |x| over the features and are only
-   copied by GOM. pyMoses constants are contin knobs, also only copied (`--gomea-contin copy`).
-6. **Size.** GP-GOMEA has a fixed template (height 4: at most 31 nodes); BASE-TLS has no cap. The
-   counts differ: MOSES counts each "(" and each atom, and reduces its programs; GP-GOMEA counts
-   tree nodes and does not reduce. See "Size".
-7. **Population.** 64 with IMS 4_1 (phase 1bn's choice for an exact limit), not the paper's 500
-   (C5).
+1. **Evaluation count.** Both C++ tools count each full-tree evaluation on the training rows,
+   with no memory of earlier trees. BASE-TLS (`--gomea-genotype-memo 1`) does not charge a
+   repeated genotype. For SB, the library build, the backpropagation and the library search do
+   not count as evaluations (`Fitness::evaluations`). The paper measured RDO 20 to 100 times
+   slower than standard GP per generation. So the SB arms compare search per evaluation, not per
+   CPU second (decision 8: no SB CPU arm).
+2. **Linear scaling.** Both C++ tools fit a + b·f on their training rows; SB also scales inside
+   the library search. BASE-TLS fits one least-squares weight to each term of the top-level sum.
+   This is the largest known difference for GP-GOMEA.
+3. **Validation rows.** BASE-TLS picks its reported program on `val.csv`. The C++ tools hold out
+   their own random rows of trainval (decision 3). GP-GOMEA picks among its IMS elitists on
+   them; SB has one elitist and picks nothing.
+4. **Functions.** pyMoses has + × ÷ after `-n sin -n exp -n log`; a division by zero makes a
+   candidate invalid; it has no minus. `p/` is protected (x / (1e-6 + |y|) with the sign of y).
+   The SB paper used `+ − × AQ`; decision 4 gives `+_*_p/` (see O1).
+5. **Constants.** The C++ ERCs are drawn from ±5 · max |x| over the features (the paper says
+   U[min, max]: a mismatch between paper and code). GOMEA only copies them; SB makes new ones in
+   RDO (constant inserts and the a, b of the library match). pyMoses constants are contin knobs,
+   only copied (`--gomea-contin copy`).
+6. **Size.** GP-GOMEA has a fixed template (height 4: at most 31 nodes); SB has `--maxsize 500`;
+   BASE-TLS has no cap. See "Size".
+7. **Population.** GP-GOMEA 64 with IMS 4_1 (phase 1bn's choice for an exact limit); SB 500
+   (the paper). At 20,000 evaluations SB has about 39 generations; the paper used 100.
 8. **Time and machine.** The partners ran in round 16 on the same server, at another time. CPU
    noise between identical runs can reach 1.6 times (finding 1t). This affects GPG-CPU most.
-9. **The binary.** It is built on the server; its hash differs from the local binary. The smoke
-   checks the exact limit and compares the output with the local binary.
+9. **The binary.** It is built on the server; its hash differs from the local binary.
+10. **Language and runtime.** C++ against Python. CPU contrasts measure the two implementations,
+    not only the two methods.
 
 ## Size
 
 * **BASE-TLS:** the round 13 rule (the node count of the combo program, "(" plus atoms, plus
   `n_terms` of the per-term fit).
-* **GP-GOMEA (new, the arm key `"moses_size"` of `gpgomea_sr_runner.py`):** `moses_style_size` =
-  the MOSES-style node count of the printed program, plus 2 for a and b. The count rewrites the tree
-  as MOSES would hold it: a subtree with no variable is one constant; a chain of + (or of ×) is one
-  node; a − b is +(a, ×(−1, b)); `p/` and `aq` count as one binary node. It is an approximation;
-  MOSES reduces more. GP-GOMEA's own count stays in `final_program_nodes`.
-* **The report** uses `moses_style_size` for the GP-GOMEA runs (the new spec key
-  `"gpgomea_moses_size": true`).
+* **The C++ tools (the arm key `"moses_size"` of `gpgomea_sr_runner.py`):** `moses_style_size` =
+  the MOSES-style node count of the printed program, plus 2 for the outer a and b. The count
+  rewrites the tree as MOSES would hold it: a subtree with no variable is one constant; a chain of
+  + (or of ×) is one node; a − b is +(a, ×(−1, b)); `p/` and `aq` count as one binary node. It is
+  an approximation; MOSES reduces more. The tool's own count stays in `final_program_nodes`.
+  For SB, the a + b × T nodes that RDO inserts are in the tree and count (decision 9).
+* **The report** uses `moses_style_size` for the runs of both tools (spec key
+  `"gpgomea_moses_size": true`) and gives the raw counts in `runs.csv`.
 
 ## Statistics (as in rounds 12 to 19)
 
-* Failed runs count as infinitely bad. Paired Wilcoxon signed-rank on log(A / B), two-sided, Holm
-  in each family, α = 0.025. "Better" or "worse" also needs a ratio at least 10 % from 1 (≤ 0.9 or
-  ≥ 1.111). A is the GP-GOMEA arm, B the BASE-TLS partner. "Better" means GP-GOMEA has the lower
-  value.
-* **The Dow rule (C6, as rounds 17 to 19):** Dow is out of every verdict. Round 16 has no BASE-TLS
-  result on Dow at 100,000 (all runs ran out of memory at 8,192 MB). To keep the same 60 pairs at
-  both budgets, every family with verdicts pools Air, Con, EnC, EnH, Tow and Yac. Dow is
-  descriptive (GPG-20K, GPG-SIZE and GPG-CPU against BASE-TLS on Dow). GPG-100K does not run on
-  Dow.
-* Power: with 60 pairs and Holm over 2, the lowest p is far below 0.0125.
+* Failed runs count as infinitely bad. Paired Wilcoxon signed-rank on log(A / B), two-sided,
+  Holm in each family, α = 0.025. "Better" or "worse" also needs a ratio at least 10 % from 1
+  (≤ 0.9 or ≥ 1.111). A is the C++ arm, B the BASE-TLS partner. "Better" means the C++ arm has
+  the lower value.
+* **The Dow rule (decision 10):** Dow is out of every verdict. Round 16 has no BASE-TLS result on
+  Dow at 100,000. Every family with verdicts pools Air, Con, EnC, EnH, Tow and Yac (60 pairs).
+  Dow is descriptive. The 100,000 arms do not run on Dow.
+* Power: with 60 pairs and Holm over 4, the lowest p is far below 0.025 / 4.
 
-## Contrasts (60 pairs each)
+## Contrasts (60 pairs each; decision 11)
 
-* **Primary P (2), Holm across the 2:** GPG-20K against BASE-TLS on test NMSE; GPG-100K against
-  BASE-TLS-100K on test NMSE.
-* **Matched M (2), Holm across the 2:** GPG-SIZE against BASE-TLS and GPG-CPU against BASE-TLS, on
-  test NMSE. This family cannot change a primary verdict.
-* **Secondary S (one family, 15):** each of the 4 arms against its partner on training NMSE, size
-  and CPU (12); the budget interaction [GPG-100K, BASE-TLS-100K, GPG-20K, BASE-TLS] on test NMSE
-  (the round 16 rule: "A1 gains more" if the GP-GOMEA ratio at 100,000 is at least 10 % lower than
-  at 20,000); GPG-SIZE against GPG-20K on test NMSE and size.
-* **Descriptive:** the P and M contrasts per data set (D); Dow (DD); the train–test gap; the
-  evaluations, CPU, peak memory and size of each run (`runs.csv`); GP-GOMEA's progress per
-  generation (`progress.csv`, in the bundle).
+* **Primary P (4), Holm across the 4:** on test NMSE, GPG-20K against BASE-TLS; GPG-100K against
+  BASE-TLS-100K; SB-LS against BASE-TLS; SB-LS-100K against BASE-TLS-100K.
+* **Matched M (2), Holm across the 2:** GPG-SIZE against BASE-TLS and GPG-CPU against BASE-TLS,
+  on test NMSE. This family cannot change a primary verdict.
+* **Secondary S (one family, 22):** each of the 6 arms against its partner on training NMSE, size
+  and CPU (18); the budget interaction of each tool on test NMSE (2; the round 16 rule: "A1 gains
+  more" if the ratio at 100,000 is at least 10 % lower than at 20,000); GPG-SIZE against GPG-20K
+  on test NMSE and size (2).
+* **Descriptive:** the P and M contrasts per data set (D); Dow (DD: GPG-20K, GPG-SIZE, GPG-CPU and
+  SB-LS against BASE-TLS); the train–test gap; the evaluations, CPU, peak memory and size of each
+  run (`runs.csv`); the progress per generation (`progress.csv`, in the bundle); the
+  generations per SB run.
 
 ## What the agent proposes after the round (the user decides)
 
 There is no adoption rule. This round changes no default.
 
-* **P "worse" (GP-GOMEA worse at equal evaluations):** the phase 1bn result holds on the server and
-  at 100,000. BASE-TLS uses its evaluations better.
-* **P tie or "better" at 100,000:** GP-GOMEA closes the gap with more evaluations. Proposal: a
-  look at the budget interaction and the progress curves before any new design.
+* **GPG "worse" in P:** the phase 1bn result holds on the server and at 100,000.
+* **GPG tie or "better" at 100,000:** GP-GOMEA closes the gap with more evaluations. Proposal: a
+  look at the budget interaction and the progress curves before a new design.
+* **SB-LS "better" at both budgets, at much larger size and CPU:** record it as a reference point;
+  a CPU-matched look decides if SB is worth a MOSES knob type (B2, `ROADMAP` T3.3).
+* **SB-LS tie or "worse":** B2 drops in priority.
 * **M (GPG-SIZE) differs from GPG-20K:** the template size limits GP-GOMEA at this budget.
-* **M (GPG-CPU) "better":** at equal CPU, the C++ tool wins by throughput. This is a speed result,
-  not a search result.
+* **M (GPG-CPU) "better":** at equal CPU, the C++ tool wins by throughput, not by search.
 * Each verdict comes with size, CPU and the train–test gap (the user's accuracy-size rule).
 
-## Local pilot (a gate, not a selection; after approval only)
+## Memory and time (agent estimate before the probe; server: cgroup 65,536 MB, CPU quota 12)
 
-* On the build commit, the local patched binary
-  (`../gomea-results/phase1bn/gpgomea-build/gpgomea`), at nice 19: Con and Yac, old split 1, all 4
-  arms (GPG-CPU at its full T); Tow, old split 1, GPG-CPU (the memory probe, 1,896 s). 9 runs,
-  about 45 CPU-min. Do not read the NMSE.
-* **Gate:**
-  1. every run ends ok;
-  2. GPG-20K, GPG-SIZE and GPG-100K: the search count equals the budget, and the progress check
-     passes;
-  3. GPG-CPU: the wall time is between T and 1.2 T; the report gives `cpu_s` / T;
-  4. the peak RSS of each run is at most 50 % of its limit (GPG-CPU: 6,144 MB);
-  5. `moses_style_size` is set in every run;
-  6. GPG-SIZE on Con: the size is between 0.67 and 1.5 times the BASE-TLS median (65). If not, the
-     agent proposes another height to the user before the round.
-* If an item fails, the agent reports to the user before the server round.
+W = min(11, floor((65,536 − 6,553) / per-run MB)) (`resources.py`, round 19 `environment.json`).
 
-## Memory and time (agent estimate, before the pilot)
+| Plan / manifest | Runs | Limit MB | W | CPU-h | Wall |
+|---|---|---|---|---|---|
+| `round20`: probe, GP-GOMEA part | 9 | 2,048 / 6,144 | 11 / 9 | 0.8 | 0.6 h (Tow GPG-CPU 1,896 s) |
+| `round20`: probe, SB part | 2 | 24,576 | 2 | 0.3–0.8 | 0.3–0.7 h (Tow) |
+| `round20`: S0 | – | – | – | – | 1.3 h |
+| `round20b`: limited S0 | – | – | – | – | a few minutes |
+| `round20b`: `gp.json`, `gp-100K.json` | 200 | 2,048 | 11 | < 0.5 | < 0.5 h |
+| `round20b`: `gp-CPU.json` | 70 | 6,144 | 9 | 11.7 | 1.5 h |
+| `round20c`: `gp-sb1-small.json` | 50 | 8,192 | 7 | 1.8 | 0.3 h |
+| `round20c`: `gp-sb2-small-100K.json` | 40 | 8,192 | 7 | 9–20 | 1.5–3 h |
+| `round20c`: `gp-sb3-Air.json` | 20 | 16,384 | 3 | 5–11 | 2–4.5 h |
+| `round20c`: `gp-sb4-Tow.json` | 20 | 24,576 | 2 | 22–111 | 11–55 h |
+| **Total** | 411 | | | **about 50–160** | **probe plan about 2.5 h; then 2 h; then 15–63 h** |
 
-* **Memory:** GP-GOMEA used 28–29 MB at 20,000 (phase 1bn). At 1,000 s with population 500 it
-  used a median of 0.4–1.6 GB and at most 3.0 GB (part B). Limits: 2,048 MB for `gp.json`
-  (GPG-20K, GPG-SIZE) and `gp-100K.json`; 6,144 MB for `gp-CPU.json`. On the 12-CPU 64 GB server:
-  W 11 (CPU-bound) and W 9 (memory-bound).
-* **CPU:** GPG-20K 0.4–2.3 s per run (phase 1bn), GPG-SIZE a few times more, GPG-100K about 5–10
-  times GPG-20K: all three under 0.5 CPU-h. GPG-CPU: 10 × the sum of T = 42,170 s, about 11.7
-  CPU-h. **About 12 CPU-h in total.**
-* **Wall:** S0 about 1.3 h; `gp.json` and `gp-100K.json` under 15 min; `gp-CPU.json` about 1.5 h
-  at W 9 (the 10 Tow runs of about 32 min start first). **About 3–4 h in total: one plan, no
-  chain.**
-* Wall caps (a guard only): 3,600 s (`gp.json`, `gp-100K.json`), 7,200 s (`gp-CPU.json`).
+* **The basis (low confidence for SB).** GP-GOMEA: phase 1bn (0.4–2.3 s per GPG-20K run; 28–29
+  MB) and the sum of T. SB: the local smoke at 20,000 (busy machine, nice 19, train rows): Yac
+  53 CPU s, Dow 170 s, Air about 210 s (18,000 in 186 s), Tow 81 s for its first 3,000. The agent
+  scales by the training rows (Con 165 s, EnC and EnH 125 s), takes Tow at 20,000 as 1,000–2,500
+  s (the trees grow), and 100,000 as 7–15 times 20,000 (5 times the evaluations, times 1.4–3 for
+  larger trees). Tow at 100,000 (2–10 h per run, W 2) is the main unknown. The amendment replaces
+  these values with the probe values.
+* **Memory (SB).** With `--caching` the memory grows with the training rows and the tree sizes.
+  The agent's upper bound for Tow (not measured): 2 populations of 500 trees of up to 500 nodes,
+  2,501 rows × 8 B per cached output, about 10 GB, plus the library. The probe measures it.
+* **Wall caps** (guards only): 3,600 s (`gp.json`, `gp-100K.json`), 7,200 s (`gp-CPU.json`),
+  36,000 s (SB small and Air), 172,800 s (SB Tow; provisional).
+* `round20c` can be over 20 h. The rule of rounds 17 to 19 splits such a round into chained
+  plans; here the probe and the GP-GOMEA plan already come first. The amendment can add a plan
+  for Tow (see A1).
 
-## Implementation (as built, on `build/round20-gpgomea`)
+## Plans and implementation (on `build/round20-gpgomea`)
 
-* `tools/gomea/gpgomea_sr_runner.py`: the arm keys `"argv_by_dataset"` (the flags of each data
-  set after the arm argv; GPG-CPU's `--time`, GPG-SIZE's height) and `"moses_size"` (the size
-  fields). Opt-in: without them the command line and the summary do not change.
-* `tools/gomea/phase_report.py`: the spec key `"gpgomea_moses_size"`. Opt-in.
-* `tools/gomea/phase_run.sh`: extra stage-1 manifests `gp-<name>.json`, and a phase with GP-GOMEA
-  manifests only.
-* `tools/server/setup.sh` step 6b, `tools/server/gpgomea_evallimit_smoke.py` and its expected file;
-  `orchestrate.py`: the requirement `gpgomea-evallimit`, and the bundle keeps `progress.csv` and
-  the build record.
-* `configs/gomea/phase1bp/` (`spec.json`, `gp.json`, `gp-100K.json`, `gp-CPU.json`),
-  `configs/gomea/server-smoke20-1bp/`, `tools/server/plan20.json`, `plan20-smoke.json`, the plan
-  names `round20` and `smoke20`.
-* Tests: `tests/gomea/test_round20_runner.py`, `tests/server/test_plan20.py` (the design is in
-  `tests/gomea/round20_design.py`), and the round 9, 16 and 19 plan tests.
-* Not done yet: the full test suite, the smoke plan, the pilot, the RV16 review. The push needs a
-  fresh approval.
-
-## Open choices for the user
-
-| # | Choice | Proposal | Alternatives |
-|---|---|---|---|
-| C1 | Function set | `+_*_p/` (the closest to pyMoses) | `+_-_*_p/`; the paper's `+_-_*_aq` (phase 1bn) |
-| C2 | GP-GOMEA training rows | `train.dat`, no validation | `trainval.dat` with `--validation` (phase 1bn: its own random validation rows) |
-| C3 | GPG-SIZE heights | Yac 4, Tow 6, others 5 | height 5 for all; also a GPG-SIZE at 100,000 |
-| C4 | GPG-CPU time | BASE-TLS median CPU at 20,000 per data set | the 100,000 level (2,290–23,077 s; about 126 CPU-h more); no CPU arm |
-| C5 | Population | 64 (as phase 1bn) | 500 (the paper) for GPG-CPU |
-| C6 | Dow | descriptive, no GPG-100K on Dow | — |
-| C7 | Families | P = the two equal-evaluation contrasts; M = size and CPU | one family of 4 |
+* **`round20`** (`tools/server/plan20.json`, state `server-run20`): the probe step, then S0. No
+  `then`: the plan stops.
+* **`round20b`** (`plan20b.json`, state `server-run20b`; the user starts it after A1): a limited S0
+  (`tests/server/test_plan20.py` and the round 20 runner tests; no repro check), then phase 1bp
+  with `config_dir` `configs/gomea/phase1bp-gpg` (the full spec and the 3 GP-GOMEA manifests; an
+  interim report). `then`: `round20c`.
+* **`round20c`** (`plan20c.json`, state `server-run20c`): phase 1bp with `configs/gomea/phase1bp`
+  (all 7 manifests). The runner keeps the 270 GP-GOMEA runs of `round20b` and runs the 4 SB
+  manifests, one at a time, each with its own W (`manifest_per_run_mb`). The report covers all
+  400 runs.
+* **The smoke** (`plan20-smoke.json`, `--plan smoke20`): all three plans in miniature in one plan,
+  on old splits 1 and 2. It is a local rehearsal only; the user's rule of 2026-12-10 allows no
+  GP-GOMEA or SB run on the local machine, so it did not run.
+* **Code.** `tools/gomea/gpgomea_sr_runner.py` (the arm keys `"argv_by_dataset"` and
+  `"moses_size"`), `tools/gomea/phase_report.py` (the spec key `"gpgomea_moses_size"`),
+  `tools/gomea/phase_run.sh` (`gp-<name>.json` manifests; a phase with GP-GOMEA manifests only),
+  `tools/server/setup.sh` step 6b and its smoke, `orchestrate.py` (the requirement
+  `gpgomea-evallimit`; the bundle keeps `progress.csv` and the build record; new: a `config_dir`
+  with `spec.json` and `gp.json` and no `sr.json` is valid). The plan names `round20b` and
+  `round20c`.
+* **Configs.** `configs/gomea/phase1bp/` (spec and 7 manifests: `gp.json`, `gp-100K.json`,
+  `gp-CPU.json`, `gp-sb1-small.json`, `gp-sb2-small-100K.json`, `gp-sb3-Air.json`,
+  `gp-sb4-Tow.json`), `phase1bp-gpg/`, `phase1bp-probe/` and their smoke copies
+  `server-smoke20-1bp*`. The SB manifests of clone `pyMoses-sb` (`configs/gomea/sb-comparison/`)
+  moved into `phase1bp/`. The design is `tests/gomea/round20_design.py`.
+* **Tests.** `tests/server/test_plan20.py`, `tests/gomea/test_round20_sb_manifests.py` (was
+  `test_sb_comparison_manifests.py`), `tests/gomea/test_round20_runner.py`, and the round 9 and
+  16 plan tests.
+* Not done yet: the RV16 review; the decisions on O1 and O2. The push needs a fresh approval.
 
 ## Limits
 
@@ -256,4 +407,6 @@ There is no adoption rule. This round changes no default.
 * Linear scaling differs (difference 2), so a GPG-20K "worse" does not separate the search from
   the fit.
 * The MOSES-style size is an approximation.
-* One population size, one IMS setting, no tuning of GP-GOMEA.
+* One population size and one setting for each tool; no tuning.
+* SB: no CPU-matched or size-limited arm (decisions 8 and 9), so a better SB-LS test NMSE does
+  not show that SB is worth its CPU.

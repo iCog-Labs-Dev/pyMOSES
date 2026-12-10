@@ -2,6 +2,10 @@
 
 **Status:** draft, not approved. Agent-written. No round ran.
 
+**Later finding (the round 20 merge, 2026-12-10, from reading only):** the protected division
+`p/` has no `Invert`, so RDO stops with an uncaught exception below a `p/` node. The smoke
+below used `+_-_*_aq`, which has no such operator. See `SERVER-ROUND20-PREREGISTRATION.md`, O1.
+
 **Request (the user, through the coordinator, 2026-12-10):** compare BASE-TLS with an existing
 semantic backpropagation (SB) system for symbolic regression, on paired data. Do not build SB
 into MOSES.

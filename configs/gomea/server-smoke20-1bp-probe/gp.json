@@ -1,0 +1,71 @@
+{
+  "name": "server-smoke20-1bp-probe-gp",
+  "datasets_dir": "../gomea-results/phase1f/datasets",
+  "datasets": [
+    "Con",
+    "Yac"
+  ],
+  "splits": [
+    1
+  ],
+  "wall_cap_s": 300,
+  "mem_limit_mb": 2048,
+  "arms": {
+    "GPG-20K": {
+      "binary": "../gomea-results/gpgomea-evallimit-build/gpgomea",
+      "train": "trainval",
+      "standardize_target": true,
+      "progress": true,
+      "moses_size": true,
+      "argv": [
+        "--linearscaling",
+        "--functions",
+        "+_*_p/",
+        "--erc",
+        "--gomea",
+        "--ims",
+        "4_1",
+        "--popsize",
+        "64",
+        "--generations",
+        "-1",
+        "--initmaxtreeheight",
+        "4",
+        "--evaluations",
+        "1000"
+      ]
+    },
+    "GPG-SIZE": {
+      "binary": "../gomea-results/gpgomea-evallimit-build/gpgomea",
+      "train": "trainval",
+      "standardize_target": true,
+      "progress": true,
+      "moses_size": true,
+      "argv": [
+        "--linearscaling",
+        "--functions",
+        "+_*_p/",
+        "--erc",
+        "--gomea",
+        "--ims",
+        "4_1",
+        "--popsize",
+        "64",
+        "--generations",
+        "-1",
+        "--evaluations",
+        "1000"
+      ],
+      "argv_by_dataset": {
+        "Con": [
+          "--initmaxtreeheight",
+          "5"
+        ],
+        "Yac": [
+          "--initmaxtreeheight",
+          "4"
+        ]
+      }
+    }
+  }
+}
