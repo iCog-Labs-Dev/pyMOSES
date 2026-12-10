@@ -6,7 +6,8 @@
 # gpgomea_sr_runner.py); optional extensions bool-ext-<task>.json, sr-ext-<dataset>.json,
 # gp-ext-<dataset>.json. Server round 20: optional extra stage-1 GP-GOMEA manifests gp-<name>.json
 # (after gp.json, in name order; gp-ext-* stay extensions), and a phase may have only gp
-# manifests (no bool.json or sr.json).
+# manifests (no bool.json or sr.json). Server round 21: optional extra stage-1 Boolean manifests
+# bool-<name>.json (for tasks with other seeds), not bool-ext-*.
 # Runs stage 1 (Boolean first, then regression, never concurrently), reports stage 1, runs
 # the extension of every problem with an "extend" primary contrast (one at a time), and
 # reports stage 2 over all result directories.
@@ -63,9 +64,10 @@ runrc() {
 }
 echo "start $(date -Is)"
 D1=""
-for m in "$Q/bool.json" "$Q/sr.json" "$Q"/sr-*.json "$Q/gp.json" "$Q"/gp-*.json; do
+for m in "$Q/bool.json" "$Q"/bool-*.json "$Q/sr.json" "$Q"/sr-*.json "$Q/gp.json" \
+         "$Q"/gp-*.json; do
     [ -f "$m" ] || continue
-    case "$(basename "$m")" in sr-ext-*|gp-ext-*) continue ;; esac  # extensions run at stage 2
+    case "$(basename "$m")" in sr-ext-*|gp-ext-*|bool-ext-*) continue ;; esac  # stage 2
     echo "run $m $(date -Is)$(wnote "$m")"
     runrc "$m"
     D1="${D1:+$D1,}$(dir_of "$m")"

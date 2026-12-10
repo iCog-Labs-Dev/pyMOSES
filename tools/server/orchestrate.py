@@ -53,7 +53,9 @@ manifests get the current HEAD as `commit` before its pilot and phase run. A pha
 `config_dir` (round 8; `{state}` and `{results}` replaced) is passed to phase_run.sh as
 PHASE_CONFIG_DIR, and the step is skipped while that directory has no spec.json and sr.json
 (for example when the choice step failed; server round 20: or spec.json and gp.json, a config
-with GP-GOMEA manifests only). A phase runs as
+with GP-GOMEA manifests only; server round 21: or spec.json and bool.json, a config with Boolean
+manifests only, or when the choice step wrote no configuration on purpose). A choice step's
+optional `timeout_s` (round 21) replaces its default limit of 3,600 s. A phase runs as
 `WORKERS=W tools/gomea/phase_run.sh PHASE >> ../gomea-results/PHASE.log`, W from
 resources.py at the phase's start. A phase step's optional `per_run_mb` (server round 9) is the
 PER_RUN_MB of that decision, in place of the environment's. Its optional `manifest_per_run_mb`
@@ -585,11 +587,13 @@ class Round:
         config_dir = None
         if step.get("config_dir"):
             config_dir = Path(self.fmt(step["config_dir"]))
-            # server round 20: a config with GP-GOMEA manifests only (gp.json) is valid too
+            # server round 20: a config with GP-GOMEA manifests only (gp.json) is valid too;
+            # server round 21: a config with Boolean manifests only (bool.json) also runs
             if not ((config_dir / "spec.json").is_file()
-                    and ((config_dir / "sr.json").is_file() or (config_dir / "gp.json").is_file())):
-                return self.skip(sid, st, f"no spec.json and sr.json (or gp.json) in {config_dir} "
-                                 "(did the choice step fail?)")
+                    and ((config_dir / "sr.json").is_file() or (config_dir / "gp.json").is_file()
+                         or (config_dir / "bool.json").is_file())):
+                return self.skip(sid, st, f"no spec.json and sr.json (or gp.json or bool.json) in "
+                                 f"{config_dir} (did the choice step fail?)")
         self.set_commit(step)  # before the pilot too, whose manifests it may name
         if step.get("pilot"):
             pst = st.setdefault("pilot", {})
@@ -635,8 +639,9 @@ class Round:
         """Round 8: run the step's command once; log its record file as the `choice` event."""
         sid = step["id"]
         argv = [self.fmt(a) for a in step["argv"]]
+        timeout = int(step.get("timeout_s", 3600))  # server round 21: optional, default 3600
         try:
-            r = subprocess.run(argv, cwd=REPO, capture_output=True, text=True, timeout=3600)
+            r = subprocess.run(argv, cwd=REPO, capture_output=True, text=True, timeout=timeout)
             rc, out, err = r.returncode, r.stdout, r.stderr
         except (OSError, subprocess.TimeoutExpired) as exc:
             rc, out, err = -1, "", f"{type(exc).__name__}: {exc}"

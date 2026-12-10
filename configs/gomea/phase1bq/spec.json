@@ -1,0 +1,18 @@
+{
+  "phase": "1bq",
+  "metrics": {
+    "maj5-x0": "evals_to_target",
+    "maj5-x1": "evals_to_target",
+    "maj5-x2": "evals_to_target",
+    "maj5-x3": "evals_to_target",
+    "mux11-x0": "evals_to_target",
+    "mux11-x1": "evals_to_target",
+    "mux11-x2": "evals_to_target",
+    "mux11-x3": "evals_to_target",
+    "Con": "train_nmse"
+  },
+  "primary": [],
+  "secondary": [],
+  "extend": false,
+  "size_terms": true
+}

@@ -36,6 +36,11 @@ A manifest (JSON) has these keys:
   without the a + b*f fit (see "Phase 1bn" below).
 * optionally `"wall_progress": true` (Phase 1bn, amendment A3): a pyMoses `-a gomea` arm gets
   the progress against the wall seconds (see "Phase 1bn, amendment A3" below).
+* optionally `"exemplars": {dataset: {split: exemplar}}` (server round 21, the frozen deme of
+  each split): an argv element that is exactly `{exemplar}` gets the exemplar of the run's
+  dataset and split (a combo program as `-e` takes it). `expand` refuses the placeholder
+  without the key, a key that is not such a mapping, and a run whose dataset and split have
+  no exemplar. Without the key and the placeholder nothing changes.
 
 **MOSES regression setup** (Phase 1f; see `PHASE1F-PREREGISTRATION.md`). MOSES scores a
 regression candidate by raw squared error (pyMoses: of the least-squares
@@ -2182,6 +2187,40 @@ def _check_linear(arm: str, a: dict) -> None:
         raise ValueError(f"arm {arm}: a linear arm has only the key \"linear\", got {extra}")
 
 
+EXEMPLAR_PLACEHOLDER = "{exemplar}"  # server round 21
+
+
+def _check_exemplars(manifest: dict) -> dict | None:
+    """Server round 21: the manifest's `exemplars` ({dataset: {split: exemplar}}), or `None`
+    when the key is absent. Refuses a malformed mapping, and the placeholder `{exemplar}` in
+    an arm's argv without the key."""
+    ex = manifest.get("exemplars")
+    if ex is None:
+        for arm, a in manifest["arms"].items():
+            if EXEMPLAR_PLACEHOLDER in [str(x) for x in a.get("argv", [])]:
+                raise ValueError(f"arm {arm}: the argv has {EXEMPLAR_PLACEHOLDER} but the "
+                                 "manifest has no exemplars")
+        return None
+    if not isinstance(ex, dict) or not all(
+            isinstance(v, dict) and all(isinstance(k, str) and isinstance(e, str) and e
+                                        for k, e in v.items())
+            for v in ex.values()):
+        raise ValueError("exemplars must map each dataset to {split (a string): exemplar "
+                         f"(a non-empty string)}}, got {ex!r}")
+    return ex
+
+
+def _put_exemplar(argv: list, exemplars: dict | None, ds: str, split: int, arm: str) -> list:
+    """Server round 21: `argv` with each element `{exemplar}` replaced by the exemplar of
+    (`ds`, `split`). Without the placeholder `argv` is returned as it is."""
+    if EXEMPLAR_PLACEHOLDER not in [str(x) for x in argv]:
+        return argv
+    e = (exemplars or {}).get(ds, {}).get(str(split))
+    if e is None:
+        raise ValueError(f"arm {arm}: no exemplar for {ds} split {split} in the manifest")
+    return [e if str(x) == EXEMPLAR_PLACEHOLDER else x for x in argv]
+
+
 def expand(manifest: dict, out_root: Path, repo: Path) -> list[dict]:
     ddir = (repo / manifest["datasets_dir"]).resolve()
     for arm, a in manifest["arms"].items():
@@ -2258,6 +2297,7 @@ def expand(manifest: dict, out_root: Path, repo: Path) -> list[dict]:
                 raise ValueError(
                     f"arm {arm}: the manifest key {key} needs a C++ MOSES binary, got "
                     f"the pyMoses binary {a.get('binary')!r}")
+    exemplars = _check_exemplars(manifest)  # server round 21 (opt-in)
     jobs = []
     for ds in manifest["datasets"]:
         for arm, a in manifest["arms"].items():
@@ -2297,7 +2337,7 @@ def expand(manifest: dict, out_root: Path, repo: Path) -> list[dict]:
                         "arm": arm,
                         "seed": seed,
                         "binary": str(Path(binary).absolute()),
-                        "argv": a.get("argv", []),
+                        "argv": _put_exemplar(a.get("argv", []), exemplars, ds, seed, arm),
                         "budget": a["budget"],
                         "seed_spec": a.get("seed"),
                         "split_dir": str(ddir / ds / "splits" / f"s{seed}"),

@@ -2164,3 +2164,98 @@ probe in miniature, the partners in miniature (`server-smoke19-1bk`), then
 1,000 and 2,000 evaluations; GPG-CPU 5 s; 80 jobs). State: `server-run20-smoke/`. It runs
 GP-GOMEA and SB, so it does not run on the local machine while the user's rule of 2026-12-10
 holds.
+
+## Round 21
+
+The twenty-first round (`SERVER-ROUND21-PREREGISTRATION.md`, level A) has one phase, 1bq: at a
+fixed budget of 100,000 evaluations on one frozen deme, does the gain of LT-B over RT grow with
+the population size N (16, 256 and 1,024)? Problems: maj5 (240 runs), mux11 (72 runs) and Con
+(splits 81-90, 60 runs). 372 runs; an extension of up to 372 more.
+
+The agent estimate (before any run) is about 430-990 CPU-h, **about 40-95 h with W 11 and 7**,
+plus the extension. The round is one plan, **round21** (`tools/server/plan21.json`). Its state is
+in `../gomea-results/server-run21/`. It has no chain.
+
+**The plan steps:**
+
+1. **S0**: the tests and the repro check, as in earlier rounds.
+2. **capture** (a choice step, at most 6 h): `tools/gomea/round21_fixtures.py` runs the HC
+   captures (mux11 at seeds 911, 912, ...; Con at seed 900 + split), applies phase 1's rule, and
+   writes `server-run21/round21/fixtures.json` and the configuration `server-run21/phase1bq/`.
+   The capture results are cached in `server-run21/round21/captures/`. When the rule gives too
+   few fixtures, the step fails and phase 1bq is skipped. The plan does not stop after the
+   capture: the rule is fixed before any run.
+3. **phase1bq**: the 372 runs from `server-run21/phase1bq/` (`bool.json`, `bool-mux11.json`,
+   `sr.json`).
+4. **report1**: `tools/gomea/round21_report.py --stage 1` into
+   `server-run21/round21-report-stage1/`. For each problem with Holm p in [0.025, 0.25), it writes
+   the extension configuration `server-run21/phase1bq-ext/`.
+5. **phase1bq-ext**: the extension runs. The step is skipped when no problem extends.
+6. **report2**: the final report into `server-run21/round21-report-stage2/`.
+
+**One-time server steps before the round:**
+
+1. Make sure that round 20 ended: `bash tools/server/status.sh --plan round20c` must show
+   `DONE`. Two rounds never run at the same time. Round 21 starts only after round20c is
+   `DONE`. Do not pull the round 21 code (step 4) while a round 20 plan runs: the round 20
+   plans run the scripts and the configs of the checkout.
+2. Make sure that the pod has 64 GB of memory.
+3. Clear the old pytest folders: `rm -rf /tmp/pytest-of-jovyan`
+4. Update the clone: `git pull --ff-only`
+5. Run the set-up again: `bash tools/server/setup.sh`. It must end with `SETUP OK`. The splits
+   81-90 are already built.
+6. Start the round: `bash tools/server/start.sh --plan round21`
+
+That is all. Do not run a separate smoke test on the server. **Bring back the final bundle of
+`server-run21/`.** It has the fixtures, all runs and both reports.
+
+**Following and stopping:** `status.sh`, `stop.sh` and `start.sh` with `--plan round21`;
+`tail -f ../gomea-results/server-run21/run.log`. Autostart: `uninstall_autostart.sh`, then
+`install_autostart.sh --plan round21`. After a stop, `start.sh --plan round21` goes on from the
+first step that is not done; runs with a `summary.json` do not run again.
+
+**S0 and the Boolean manifests:** this round changes `pymoses` (`--gomea-restarts`), so the 14
+Boolean manifests of rounds 4, 6 and 12 name the new code commit `b8d0709`. If `pymoses`,
+`benchmarks` or `pyproject.toml` change again before the push, set their `commit` to the new code
+commit. The round 21 Boolean manifests take the commit of the checkout when the capture step runs.
+
+**Arms** (6 per problem; one deme, `-e <exemplar> -g 1`, `-m 100000`):
+
+| Arm | FOS | N |
+|---|---|---|
+| LTB-N16, RT-N16 | `lt-b`, `rt` | 16 |
+| LTB-N256, RT-N256 | `lt-b`, `rt` | 256 |
+| LTB-N1024, RT-N1024 | `lt-b`, `rt` | 1,024 |
+
+* Boolean: `-a gomea --gomea-pop-size N --gomea-skip-inactive 0 --gomea-fos F
+  --gomea-genotype-memo 1 --gomea-restarts 100000 --gomea-trace 1`.
+* Con: the round 16 BASE-TLS argv with `--gomea-pop-size N` (no dynamic size), `--gomea-fos F`,
+  `--gomea-restarts 100000 -e <the split's exemplar> -g 1`. The manifest key `exemplars` gives
+  the exemplar of each split.
+* Each run gets `--gomea-log RUN_DIR/events.jsonl`. The report reads the "init", "restart" and
+  "generation" events (the pairing digests and the improvement rate).
+* Result directories: `gomea-results/1/phase1bq-maj5-<hash>/`, `gomea-results/1/phase1bq-mux11-<hash>/`,
+  `gomea-results/phase1bq/phase1bq-sr/`, and the same names with `phase1bq-ext` for the extension.
+
+**Report** (`round21_report.py`; `phase_report.py` also runs with a descriptive spec and gives
+no verdicts): `aggregate.csv` (the exact values per arm), `per_fixture.csv`, `primary.csv` (the
+interaction, Holm across the 3 problems, alpha = 0.025, the verdicts "grows", "shrinks", "tie"
+and "extend"), `secondary.csv` (S1 and S2), `descriptive.csv` (S3), `pairing.csv` (the same
+population for LT-B and RT, by digest), `runs.csv` and `verdict.json` (with the level B rule).
+
+**Memory and workers** (cgroup 65,536 MB, 12 CPUs):
+
+| Manifest | `mem_limit_mb` | W on the server |
+|---|---|---|
+| `bool.json`, `bool-mux11.json` | 3,072 (step `per_run_mb`) | 11 |
+| `sr.json` (Con, 100,000) | 8,192 | 7 |
+
+Wall caps: 43,200 s (Boolean) and 36,000 s (Con). A run that reaches its cap counts as
+infinitely bad.
+
+**Round 20 and round 21 (one branch).** The round 21 code is on top of the round 20 code
+(branch `build/round21-on-20`). Round 21 does not change a round 20 config, plan or
+pre-registration. The two rounds use different plan names (`round20`, `round20b`, `round20c`;
+`round21`), state directories (`server-run20*`; `server-run21`), phases (`1bp`; `1bq`) and result
+directories. Round 21 starts only after round20c is `DONE` (step 1 above). The server must not
+pull the round 21 code while round 20 runs.

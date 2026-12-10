@@ -927,3 +927,12 @@ user confirms it.
   measured hashes; a rebuild moves the old binary away), F5 (the plan time estimates equal the
   pre-registration). F4 (a missing summary drops a pair; pre-existing) stays open and is in the
   pre-registration, "Limits". Still not an approval to run.
+* **Round 21 choices decided, pre-registration still a draft (2026-12-10):**
+  `SERVER-ROUND21-PREREGISTRATION.md` (level A: LT-B against RT at N = 16, 256 and 1,024 on one
+  frozen deme at a fixed budget). The user's question: "Can we see if larger population increases
+  the accuracy of linkage learning? How can we test that theory fairly now?" Origin of the
+  decisions: the user, on the coordinator's recommendation: "go with your recommendations". C1
+  restarts with a new population; C2 wrong rows + 1; C3 100,000; C4 the memo on; C5 changed by the
+  user: maj5 40 pairs, mux11 12 pairs, Con 10 pairs (one per split 81–90); C6 a capture step on the
+  server with phase 1's rule; C7 training NMSE; C8 keep N = 256; C9 a new population only. This is
+  not the approval of the full document: the status stays "draft" until the user approves it.
