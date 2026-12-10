@@ -1,8 +1,12 @@
-# Server round 21 (level A): pre-registration DRAFT (2026-12-10)
+# Server round 21 (level A): pre-registration (2026-12-10)
 
-**Status: draft, not approved.** Nothing of this round has run. The user decided the choices C1
-to C9 on 2026-12-10 (see "Choices", below). The full document still needs the user's approval.
-Phase `phase1bq`, plan `round21`. (Round 20 uses `round20`, `round20b`, `round20c` and `phase1bp`, on another branch.)
+**Status: approved by the user (2026-12-10).** The user's words: "yes to both, go ahead" (the
+pre-registration and the cost), with the condition "I want the round 21 not to disturb the round
+20". Nothing of this round has run. The user decided the choices C1 to C9 on 2026-12-10 (see
+"Choices", below). Phase `phase1bq`, plan `round21`. Round 20 uses `round20`, `round20b`,
+`round20c` and `phase1bp`. The round 21 code is on top of the round 20 code (branch
+`build/round21-on-20`). Round 21 starts only after round20c is `DONE`; the server does not pull
+the round 21 code while round 20 runs (`SERVER-RUN.md`, "Round 21").
 
 **The user's question (2026-12-10):** "Can we see if larger population increases the accuracy of
 linkage learning? How can we test that theory fairly now?" The user then approved the
@@ -262,7 +266,7 @@ At B = 100,000 and the decided sizes (C5), if no run stops early on the target:
   about 1–3 CPU-h. They run in parallel (11 workers), so the wall time is about the longest HC
   run. Its time limit in the plan is 6 h.
 
-## Implementation (branch `build/round21-linkage-n`)
+## Implementation (branch `build/round21-on-20`, on top of round 20)
 
 * `--gomea-restarts` (code `523eaf8`; `b8d0709` before the move onto round 20), with tests (`tests/gomea/test_restarts.py`).
 * **The capture script** `tools/gomea/round21_fixtures.py`. It runs the HC captures of C6 in
@@ -284,6 +288,12 @@ At B = 100,000 and the decided sizes (C5), if no run stops early on the target:
 * **Launcher and orchestrator (opt-in):** `phase_run.sh` also runs stage-1 manifests
   `bool-<name>.json`. A phase step accepts a configuration with `bool.json` and no `sr.json`. A
   choice step can have its own `timeout_s` (default 3,600 s, as before).
+* **A Boolean runner with runs that are not ok (review R1 of the round 20 build):** the Boolean
+  runner exits 1 when it ended every run but one or more runs are not "ok" (timeout or error).
+  `phase_run.sh` then checks the runner's dry run: when the code check passes and every run has
+  a summary, it writes the manifest into `<phase>/runs-not-ok.txt` and does not count a failure.
+  Every other non-zero exit stays the round 20 F2 failure (`runner-errors.txt`, exit 3 at the
+  end). A timeout or error run counts as infinitely bad, as registered.
 * **The report** `tools/gomea/round21_report.py`: the per-arm exact values, the primary
   interaction with Holm, S1, S2, S3, the pairing check by digest, and the verdicts. At stage 1 it
   writes the extension configuration `STATE/phase1bq-ext` for each problem with "extend".

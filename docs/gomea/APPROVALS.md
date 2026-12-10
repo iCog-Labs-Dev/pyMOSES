@@ -936,3 +936,11 @@ user confirms it.
   user: maj5 40 pairs, mux11 12 pairs, Con 10 pairs (one per split 81–90); C6 a capture step on the
   server with phase 1's rule; C7 training NMSE; C8 keep N = 256; C9 a new population only. This is
   not the approval of the full document: the status stays "draft" until the user approves it.
+* **Round 21 pre-registration and cost approved (2026-12-10), origin: the user:** "yes to both,
+  go ahead" (`SERVER-ROUND21-PREREGISTRATION.md` and the cost of about 430-990 CPU-h). The
+  user's condition: "I want the round 21 not to disturb the round 20". So the round 21 code is on
+  top of the round 20 code (branch `build/round21-on-20`, no change to a round 20 config, plan or
+  pre-registration), round 21 starts only after round20c is `DONE`, and the server does not pull
+  the round 21 code while round 20 runs. Review R1 of the round 20 build (a Boolean runner with
+  runs that are not ok made `phase_run.sh` exit 3) is fixed on this branch, as the coordinator
+  asked. The push needs a fresh approval.

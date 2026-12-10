@@ -2165,7 +2165,7 @@ probe in miniature, the partners in miniature (`server-smoke19-1bk`), then
 GP-GOMEA and SB, so it does not run on the local machine while the user's rule of 2026-12-10
 holds.
 
-## Round 21
+## Round 21 (approved by the user, 2026-12-10; start only after round20c is DONE)
 
 The twenty-first round (`SERVER-ROUND21-PREREGISTRATION.md`, level A) has one phase, 1bq: at a
 fixed budget of 100,000 evaluations on one frozen deme, does the gain of LT-B over RT grow with
@@ -2251,7 +2251,10 @@ population for LT-B and RT, by digest), `runs.csv` and `verdict.json` (with the 
 | `sr.json` (Con, 100,000) | 8,192 | 7 |
 
 Wall caps: 43,200 s (Boolean) and 36,000 s (Con). A run that reaches its cap counts as
-infinitely bad.
+infinitely bad. A Boolean manifest with timeout or error runs does not fail the phase (review
+R1): the runner exits 1, and `phase_run.sh` writes the manifest into `phase1bq/runs-not-ok.txt`
+when the runner's dry run shows every run complete and the code check ok. Any other non-zero
+runner exit goes into `runner-errors.txt`, and the phase exits 3 at the end (round 20 F2).
 
 **Round 20 and round 21 (one branch).** The round 21 code is on top of the round 20 code
 (branch `build/round21-on-20`). Round 21 does not change a round 20 config, plan or
