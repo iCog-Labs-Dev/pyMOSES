@@ -2215,7 +2215,7 @@ That is all. Do not run a separate smoke test on the server. **Bring back the fi
 first step that is not done; runs with a `summary.json` do not run again.
 
 **S0 and the Boolean manifests:** this round changes `pymoses` (`--gomea-restarts`), so the 14
-Boolean manifests of rounds 4, 6 and 12 name the new code commit `b8d0709`. If `pymoses`,
+Boolean manifests of rounds 4, 6 and 12 name the new code commit `523eaf8`. If `pymoses`,
 `benchmarks` or `pyproject.toml` change again before the push, set their `commit` to the new code
 commit. The round 21 Boolean manifests take the commit of the checkout when the capture step runs.
 

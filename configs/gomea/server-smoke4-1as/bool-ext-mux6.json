@@ -2,7 +2,7 @@
   "schema_version": 1,
   "name": "server-smoke4-1as-bool-ext-mux6",
   "phase": 1,
-  "commit": "b8d0709a106f9de2d2d3bb20ba9eddddbe813df7",
+  "commit": "523eaf8e38a05be9e67084f6fd7aaa31ccc41b4f",
   "common_argv": [
     "-l",
     "WARN"

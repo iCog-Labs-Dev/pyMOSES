@@ -59,7 +59,7 @@ N = 1,024 lower than at N = 16?
   pairing run by run.
 * **GOMEA stops early:** on convergence, stagnation (5 generations with no gain), 100 generations,
   the target or the budget (`engine.py`). Before this round no option used the rest of the budget.
-* **New, opt-in: `--gomea-restarts R`** (commit `b8d0709`, `tests/gomea/test_restarts.py`, 11
+* **New, opt-in: `--gomea-restarts R`** (commit `523eaf8`, `tests/gomea/test_restarts.py`, 11
   tests). When GOMEA ends on convergence, stagnation or its generation limit and budget is left,
   the deme draws a new initial population of the same N from the same start rule (the sampler
   around the exemplar) and runs GOMEA again, at most R times. All runs share the deme's
@@ -264,7 +264,7 @@ At B = 100,000 and the decided sizes (C5), if no run stops early on the target:
 
 ## Implementation (branch `build/round21-linkage-n`)
 
-* `--gomea-restarts` (code `b8d0709`), with tests (`tests/gomea/test_restarts.py`).
+* `--gomea-restarts` (code `523eaf8`; `b8d0709` before the move onto round 20), with tests (`tests/gomea/test_restarts.py`).
 * **The capture script** `tools/gomea/round21_fixtures.py`. It runs the HC captures of C6 in
   parallel, applies the rule, checks that each exemplar parses, and writes
   `STATE/round21/fixtures.json` and the stage-1 configuration `STATE/phase1bq`: `spec.json`,
@@ -295,7 +295,7 @@ At B = 100,000 and the decided sizes (C5), if no run stops early on the target:
   fixed before any run and reads no result of round 21; the script fails (so the phase is
   skipped) when it cannot give all fixtures; and the user's rule is one server round in one go.
   The fixtures are in the bundle (`fixtures.json`), so the user can check them after the round.
-* The 14 Boolean manifests of rounds 4, 6 and 12 name the new code commit `b8d0709`, so S0's pin
+* The 14 Boolean manifests of rounds 4, 6 and 12 name the new code commit `523eaf8`, so S0's pin
   tests pass.
 * Tests: `tests/gomea/test_round21.py` and `tests/server/test_plan21.py`.
 * Still to do: the RV16 review, and the push only with a fresh approval from the user.
