@@ -259,7 +259,7 @@ def test_a_boolean_only_configuration_runs_and_a_missing_one_is_skipped(tmp_path
     assert trace == ["pa bool.json spec.json "]
     assert [st[s]["status"] for s in ("c1", "pa", "c2", "pb")] == ["done", "done", "done",
                                                                    "skipped"]
-    assert "no spec.json and sr.json or bool.json" in st["pb"]["reason"]
+    assert "no spec.json and sr.json (or gp.json or bool.json)" in st["pb"]["reason"]
     assert "did the choice step fail?" in st["pb"]["reason"]
 
 
