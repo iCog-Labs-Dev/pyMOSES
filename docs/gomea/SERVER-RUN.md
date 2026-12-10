@@ -2198,7 +2198,12 @@ in `../gomea-results/server-run21/`. It has no chain.
 1. Make sure that round 20 ended: `bash tools/server/status.sh --plan round20c` must show
    `DONE`. Two rounds never run at the same time. Round 21 starts only after round20c is
    `DONE`. Do not pull the round 21 code (step 4) while a round 20 plan runs: the round 20
-   plans run the scripts and the configs of the checkout.
+   plans run the scripts and the configs of the checkout. **A code guard also checks this:**
+   `plan21.json` has `"requires": ["plan-done:round20c"]`. While
+   `../gomea-results/server-run20c/DONE` does not exist, the orchestrator runs no step, writes
+   no state and exits 4 with the reason ("not starting plan plan21.json: requirement
+   'plan-done:round20c' is not met: ..."). `start.sh` then shows that line from
+   `server-run21/orchestrator.out` after about 30 s ("the orchestrator did not stay up").
 2. Make sure that the pod has 64 GB of memory.
 3. Clear the old pytest folders: `rm -rf /tmp/pytest-of-jovyan`
 4. Update the clone: `git pull --ff-only`
@@ -2260,5 +2265,7 @@ runner exit goes into `runner-errors.txt`, and the phase exits 3 at the end (rou
 (branch `build/round21-on-20`). Round 21 does not change a round 20 config, plan or
 pre-registration. The two rounds use different plan names (`round20`, `round20b`, `round20c`;
 `round21`), state directories (`server-run20*`; `server-run21`), phases (`1bp`; `1bq`) and result
-directories. Round 21 starts only after round20c is `DONE` (step 1 above). The server must not
-pull the round 21 code while round 20 runs.
+directories. Round 21 starts only after round20c is `DONE` (step 1 above); the plan-level
+requirement `plan-done:round20c` enforces this in code (review F2 and F3). The server must not
+pull the round 21 code while round 20 runs. The guard cannot stop a pull, but it stops a round 21
+start while round 20 is not done.

@@ -65,6 +65,10 @@ time, so the runs of such a manifest never run beside others). Without the keys 
 changes; a MANIFEST_WORKERS in the environment never reaches phase_run.sh. A non-zero exit
 is retried once, then the step is marked failed and the round goes on. A step whose
 requirement or configuration is missing is skipped with the reason logged.
+A plan's optional top-level `requires` (server round 21, review F2 and F3; for example
+`["plan-done:round20c"]`: that plan's DONE file must exist) is checked before the locks, the
+state and the first step: when one is not met, the orchestrator prints the reason, runs no
+step and exits 4. A plan without the key does not change.
 
 Single instance (flock on `orchestrator.lock`); `orchestrator.pid` records the PID and the
 process group, which stop.sh signals. The orchestrator never commits or pushes.
@@ -531,7 +535,26 @@ class Round:
             return None
         if req.startswith("summaries:"):
             return self.summaries_requirement(req)
+        if req.startswith("plan-done:"):
+            return self.plan_done_requirement(req)
         return f"unknown requirement {req!r}"
+
+    @staticmethod
+    def plan_done_requirement(req: str) -> str | None:
+        """Server round 21 (review F2, F3): "plan-done:NAME" is met when the plan NAME
+        (chain.PLAN_FILES) has its DONE file. Only a plan that names it uses it."""
+        name = req.split(":", 1)[1]
+        p = chain.resolve(name)
+        if p is None:
+            return f"unknown plan {name!r} in requirement {req!r}"
+        sd = chain.state_dir(p)
+        if (sd / "DONE").exists():
+            return None
+        d = chain.live_pid(p)
+        now = (f"it runs now (pid {d['pid']})" if d is not None
+               else "it stopped before its end" if (sd / "state.json").exists()
+               else "it has not started")
+        return f"plan {name} is not DONE ({sd / 'DONE'} missing; {now})"
 
     @staticmethod
     def summaries_requirement(req: str) -> str | None:
@@ -1151,6 +1174,14 @@ def main() -> int:
         make_bundle(r)
         print(r.sd / "bundle-latest.tar.gz")
         return 0
+    # Server round 21 (review F2, F3): a plan's optional top-level "requires" (for example
+    # "plan-done:round20c") must be met before anything else; else no step and no state.
+    for req in r.plan.get("requires", []):
+        why = r.requirement(req)
+        if why:
+            print(f"not starting plan {plan.name}: requirement {req!r} is not met: {why}. "
+                  "No step ran. Start it again after the requirement is met.", file=sys.stderr)
+            return 4
     # The chain's lock first: at most one orchestrator of a chain, whichever plan it runs.
     chain_lock = chain.lock_path(plan)
     chain_lock.parent.mkdir(parents=True, exist_ok=True)

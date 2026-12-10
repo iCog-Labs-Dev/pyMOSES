@@ -2,6 +2,9 @@
   "name": "server-round21-2026-12",
   "description": "SERVER-ROUND21-PREREGISTRATION.md (level A, phase 1bq): S0; then the capture step (tools/gomea/round21_fixtures.py: HC captures of mux11 at seeds 911, 912, ... and of Con at seed 900 + split for splits 81-90, phase 1's selection rule; it writes {state}/round21/fixtures.json and the stage-1 configuration {state}/phase1bq, and fails when the rule gives too few fixtures, so the phase is skipped); then phase 1bq (LT-B and RT at N = 16, 256 and 1,024 on one frozen deme, -m 100000, --gomea-restarts 100000, the memo on: maj5 4 fixtures x 10 seeds, mux11 4 fixtures x 3 seeds, Con splits 81-90; 372 runs); then report1 (round21_report.py stage 1; it writes the extension configuration {state}/phase1bq-ext for each problem with Holm p in [0.025, 0.25)); then phase1bq-ext (skipped when no problem extends); then report2 (the final verdicts). The round goes on after the capture without a stop: the rule is fixed before any run and reads no result of round 21. Boolean 3,072 MB per run (W 11), Con 8,192 MB (W 7); wall caps 43,200 s and 36,000 s. Agent estimate (before any run): about 430-990 CPU-h, about 40-95 h.",
   "state_dir": "server-run21",
+  "requires": [
+    "plan-done:round20c"
+  ],
   "steps": [
     {
       "id": "S0",

@@ -278,3 +278,92 @@ def test_no_other_plan_sets_a_choice_time_limit(plan):
     if plan.name == "plan21.json":
         return
     assert all("timeout_s" not in s for s in load(plan)["steps"])
+
+
+# ---- review F2 and F3: round 21 starts only after round20c is DONE (a code guard)
+
+
+def test_the_plan_requires_round20c_done_and_no_other_plan_has_the_key():
+    assert PLAN["requires"] == ["plan-done:round20c"]
+    for f in SERVER.glob("plan*.json"):
+        if f.name != "plan21.json":
+            assert "requires" not in load(f), f.name  # the guard is inert for them
+
+
+@pytest.fixture
+def grig(tmp_path):
+    """The chain rig of test_chain.py with a fake round20c (phase p20) and a fake round21
+    (phase p21) that requires round20c DONE."""
+    sys.path.insert(0, str(REPO / "tests" / "server"))
+    from test_chain import Rig, _plan
+
+    r = Rig(tmp_path)
+    r.write_plan("plan20c.json", _plan("server-run20c", ["p20"]))
+    r.write_plan("plan21.json", {**_plan("server-run21", ["p21"]),
+                                 "requires": ["plan-done:round20c"]})
+    for ph in ("p20", "p21"):
+        d = r.repo / "configs" / "gomea" / ph
+        d.mkdir(parents=True)
+        (d / "spec.json").write_text("{}")
+    r.sd20c, r.sd21 = r.res / "server-run20c", r.res / "server-run21"
+    yield r
+    for ph in ("p20", "p21"):
+        r.release(ph)
+    for sd in (r.sd20c, r.sd21):
+        d = r.pid(sd)
+        if d is not None and d["pgid"] != os.getpgrp():  # never the group of this test
+            try:
+                os.killpg(d["pgid"], 9)
+            except OSError:
+                pass
+    r.cleanup()
+
+
+def _orch21(r):
+    return subprocess.run([".venv/bin/python", "tools/server/orchestrate.py", "--plan",
+                           "tools/server/plan21.json"], cwd=r.repo, env=r.env(),
+                          capture_output=True, text=True, timeout=60)
+
+
+def _refused(r, p, why):
+    assert p.returncode == 4, p.stderr
+    assert "not starting plan plan21.json: requirement 'plan-done:round20c' is not met" in p.stderr
+    assert why in p.stderr and "No step ran" in p.stderr
+    assert r.begun("p21") == 0
+    assert not (r.sd21 / "state.json").exists() and not (r.sd21 / "events.jsonl").exists()
+    assert not (r.sd21 / "DONE").exists() and not (r.sd21 / "chain.lock").exists()
+
+
+def test_round21_refuses_when_round20c_has_no_state(grig):
+    _refused(grig, _orch21(grig), "it has not started")
+
+
+def test_round21_refuses_when_round20c_stopped_before_done(grig):
+    grig.sd20c.mkdir(parents=True)
+    (grig.sd20c / "state.json").write_text(json.dumps({"steps": {"p20": {"status": "running"}}}))
+    _refused(grig, _orch21(grig), "it stopped before its end")
+
+
+def test_round21_refuses_while_round20c_runs_and_start_sh_shows_why(grig):
+    r = grig.start("round20c")
+    assert r.returncode == 0, r.stderr
+    grig.wait_begun("p20")
+    _refused(grig, _orch21(grig), "it runs now")
+    s = grig.start("round21")  # the launcher waits for the orchestrator, which exits 4
+    assert s.returncode == 1
+    assert "requirement 'plan-done:round20c' is not met" in s.stderr
+    assert grig.begun("p21") == 0
+    grig.release("p20")
+    grig.wait_done(grig.sd20c)
+
+
+def test_round21_runs_when_round20c_is_done(grig):
+    grig.sd20c.mkdir(parents=True)
+    (grig.sd20c / "DONE").write_text("2026-12-10T00:00:00Z\n")
+    r = grig.start("round21")
+    assert r.returncode == 0, r.stderr
+    grig.wait_begun("p21")
+    grig.release("p21")
+    grig.wait_done(grig.sd21)
+    assert grig.begun("p21") == 1
+    assert grig.state(grig.sd21)["steps"]["p21"]["status"] == "done"
