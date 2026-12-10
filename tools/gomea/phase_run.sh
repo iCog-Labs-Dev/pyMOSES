@@ -48,13 +48,26 @@ bench() { $PY -m benchmarks.gomea.runner "$1" --workers "$(wfor "$1")" --recursi
 sr() { $PY tools/gomea/moses_sr_runner.py "$1" "$R/$P" --workers "$(wfor "$1")" >> "$R/$P-sr.log" 2>&1; }
 gp() { $PY tools/gomea/gpgomea_sr_runner.py "$1" "$R/$P" --workers "$(wfor "$1")" >> "$R/$P-gp.log" 2>&1; }
 run() { case "$(basename "$1")" in bool*) bench "$1" ;; sr*) sr "$1" ;; gp*) gp "$1" ;; esac; }
+# Server round 20 (RV16 F2): a runner that exits non-zero is logged here and in
+# $R/$P/runner-errors.txt, the phase goes on with the next manifest, and phase_run.sh exits 3
+# at the end (after the reports), so the orchestrator retries the phase once and then marks it
+# failed. The runners skip the runs that already have a summary.
+RUNNER_FAIL=0
+runrc() {
+    run "$1"
+    local rc=$?
+    if [ $rc -ne 0 ]; then
+        echo "runner exit $rc for $1 $(date -Is)" | tee -a "$R/$P/runner-errors.txt"
+        RUNNER_FAIL=1
+    fi
+}
 echo "start $(date -Is)"
 D1=""
 for m in "$Q/bool.json" "$Q/sr.json" "$Q"/sr-*.json "$Q/gp.json" "$Q"/gp-*.json; do
     [ -f "$m" ] || continue
     case "$(basename "$m")" in sr-ext-*|gp-ext-*) continue ;; esac  # extensions run at stage 2
     echo "run $m $(date -Is)$(wnote "$m")"
-    run "$m"
+    runrc "$m"
     D1="${D1:+$D1,}$(dir_of "$m")"
 done
 echo "stage 1 done $(date -Is)"
@@ -71,10 +84,11 @@ for t in $EXTP; do
     for m in "$Q/bool-ext-$t.json" "$Q/sr-ext-$t.json" "$Q/gp-ext-$t.json"; do
         [ -f "$m" ] || continue
         echo "extend $t: $m $(date -Is)$(wnote "$m")"
-        run "$m"
+        runrc "$m"
         D2="$D2,$(dir_of "$m")"; EXT=yes
     done
 done
 if [ "$EXT" = yes ]; then
     $PY tools/gomea/phase_report.py --stage 2 "$Q/spec.json" "$R/$P/report-stage2" "$D2"; fi
 echo "all done $(date -Is)"
+if [ $RUNNER_FAIL -ne 0 ]; then echo "a runner exited non-zero (see $R/$P/runner-errors.txt)"; exit 3; fi

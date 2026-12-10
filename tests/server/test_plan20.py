@@ -672,13 +672,233 @@ def _diag_runs(root: Path, prog_diag="(x0+x1)", diag=True):
     return root
 
 
-@pytest.mark.parametrize("kw, ok", [({}, True), ({"prog_diag": "(x0*x1)"}, False),
-                                    ({"diag": False}, False)])
-def test_the_d1_check(tmp_path, kw, ok):
+def _diag_inputs(tmp_path: Path, record_ok=True, record_sha=None):
+    """The probe manifest gp-sb-diag.json with its D1 binary in tmp_path, and the build record
+    of setup.sh step 6c."""
+    import hashlib
+    b = tmp_path / "bin" / "gpgomea"
+    b.parent.mkdir(parents=True, exist_ok=True)
+    b.write_text("#!/bin/sh\n")
+    m = load(CONFIGS / "phase1bp-probe" / "gp-sb-diag.json")
+    m["arms"]["SB-LS-DIAG"]["binary"] = str(b)
+    mp = tmp_path / "gp-sb-diag.json"
+    mp.write_text(json.dumps(m))
+    rec = tmp_path / "server-run" / "gpgomea-rdodiag-build.json"
+    rec.parent.mkdir(parents=True, exist_ok=True)
+    sha = record_sha or hashlib.sha256(b.read_bytes()).hexdigest()
+    rec.write_text(json.dumps({"ok": record_ok, "binary": str(b), "binary_sha256": sha}))
+    return mp, rec, b
+
+
+def _check(res: Path, out: Path, mp: Path, rec: Path) -> int:
     import rdodiag_compare
+    return rdodiag_compare.main([str(res), str(out), "--manifest", str(mp),
+                                 "--build-record", str(rec)])
+
+
+def _drop_task(res):  # RV16 F1: one task missing (no Yac run at all)
+    for d in (res / "runs").glob("Yac__*"):
+        shutil.rmtree(d)
+
+
+def _drop_summary(res):  # RV16 F1: one summary missing (the Con reference run)
+    (res / "runs" / "Con__SB-LS__s1" / "summary.json").unlink()
+
+
+def _change_binary(b):  # the D1 binary is not the one that step 6c recorded
+    b.write_text("#!/bin/sh\n# another build\n")
+
+
+@pytest.mark.parametrize("kw, damage, record, ok", [
+    ({}, None, {}, True),
+    ({"prog_diag": "(x0*x1)"}, None, {}, False),
+    ({"diag": False}, None, {}, False),
+    ({}, "task", {}, False),
+    ({}, "summary", {}, False),
+    ({}, "binary", {}, False),
+    ({}, None, {"record_ok": False}, False),
+    ({}, None, {"record_sha": "0" * 64}, False),
+])
+def test_the_d1_check(tmp_path, kw, damage, record, ok):
     res = _diag_runs(tmp_path / "r", **kw)
+    mp, rec, b = _diag_inputs(tmp_path, **record)
+    if damage == "task":
+        _drop_task(res)
+    elif damage == "summary":
+        _drop_summary(res)
+    elif damage == "binary":
+        _change_binary(b)
     out = tmp_path / "state" / "rdodiag-check.json"
-    assert rdodiag_compare.main([str(res), str(out)]) == (0 if ok else 1)
-    rec = load(out)
-    assert rec["ok"] is ok and [t["task"] for t in rec["tasks"]] == ["Con", "Yac"]
-    assert rdodiag_compare.main([str(tmp_path / "empty"), str(out)]) == 1  # no run: no pass
+    assert _check(res, out, mp, rec) == (0 if ok else 1)
+    r = load(out)
+    assert r["ok"] is ok
+    # the expected pairs come from the manifest, also when a run is missing
+    assert [(t["task"], t["seed"]) for t in r["tasks"]] == [("Con", 1), ("Yac", 1)]
+    assert r["binary"]["ok"] is (damage != "binary" and not record)
+    if damage == "task":
+        assert [t["ok"] for t in r["tasks"]] == [True, False]
+        assert r["tasks"][1]["ref_status"] == r["tasks"][1]["diag_status"] == "missing"
+    if damage == "summary":
+        assert [t["ok"] for t in r["tasks"]] == [False, True]
+        assert r["tasks"][0]["ref_status"] == "missing"
+
+
+def test_the_d1_check_without_runs_or_record_fails(tmp_path):
+    mp, rec, _ = _diag_inputs(tmp_path)
+    out = tmp_path / "o.json"
+    assert _check(tmp_path / "empty", out, mp, rec) == 1
+    assert [t["ok"] for t in load(out)["tasks"]] == [False, False]
+    res = _diag_runs(tmp_path / "r")
+    assert _check(res, out, mp, tmp_path / "no-record.json") == 1
+    assert load(out)["binary"]["record_ok"] is False
+
+
+@pytest.mark.parametrize("plan, sid, phase", [("plan20.json", "rdodiag-check", "phase1bp-probe"),
+                                              ("plan20-smoke.json", "smoke20-rdodiag-check",
+                                               "server-smoke20-1bp-probe")])
+def test_the_d1_check_step_names_the_manifest_and_the_build_record(plan, sid, phase):
+    step = next(s for s in load(SERVER / plan)["steps"] if s["id"] == sid)
+    a = step["argv"]
+    assert a[a.index("--manifest") + 1] == f"configs/gomea/{phase}/gp-sb-diag.json"
+    assert (REPO / a[a.index("--manifest") + 1]).is_file()
+    assert a[a.index("--build-record") + 1] == "{results}/server-run/gpgomea-rdodiag-build.json"
+
+
+# ---- RV16 F3: setup.sh steps 6b and 6c record and compare measured hashes; a rebuild first
+# moves the old binary away
+
+
+def _setup_functions() -> str:
+    text = (SERVER / "setup.sh").read_text()
+    out = []
+    for name in ("gpg_fast_ok() {", "gpg_retire() {"):
+        i = text.index(name)
+        out.append(text[i:text.index("\n}\n", i) + 3])
+    return "".join(out)
+
+
+def _bash(tmp_path: Path, script: str) -> int:
+    (tmp_path / ".venv" / "bin").mkdir(parents=True, exist_ok=True)
+    py = tmp_path / ".venv" / "bin" / "python"
+    if not py.exists():
+        py.symlink_to(sys.executable)
+    return subprocess.run(["bash", "-c", _setup_functions() + script], cwd=tmp_path,
+                          env={**os.environ, "GPG_LOG": str(tmp_path / "gpg.log")}).returncode
+
+
+def _sha(p: Path) -> str:
+    import hashlib
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize("damage, rc", [(None, 0), ("binary", 1), ("patch file", 1),
+                                         ("record patch", 1), ("record not ok", 1),
+                                         ("not exact", 1), ("no record", 1)])
+def test_the_fast_path_compares_measured_hashes(tmp_path, damage, rc):
+    b, diff, rec = tmp_path / "gpgomea", tmp_path / "x.diff", tmp_path / "build.json"
+    b.write_text("binary 1\n")
+    diff.write_text("patch 1\n")
+    want = _sha(diff)
+    d = {"ok": True, "exact": True, "binary_sha256": _sha(b), "diff_sha256": want}
+    if damage == "binary":
+        b.write_text("binary 2 (stale or changed)\n")
+    elif damage == "patch file":
+        diff.write_text("patch 2\n")
+    elif damage == "record patch":
+        d["diff_sha256"] = "0" * 64
+    elif damage == "record not ok":
+        d["ok"] = False
+    elif damage == "not exact":
+        d["exact"] = False
+    if damage != "no record":
+        rec.write_text(json.dumps(d))
+    assert _bash(tmp_path, f'gpg_fast_ok "{rec}" "{b}" exact "diff_sha256={diff}={want}"') == rc
+
+
+def test_the_fast_path_without_an_extra_key_checks_both_patches(tmp_path):
+    b, d1, d2, rec = (tmp_path / "gpgomea", tmp_path / "a.diff", tmp_path / "b.diff",
+                      tmp_path / "rd.json")
+    for f, t in ((b, "bin"), (d1, "el"), (d2, "rd")):
+        f.write_text(t)
+    rec.write_text(json.dumps({"ok": True, "binary_sha256": _sha(b),
+                               "evallimit_diff_sha256": _sha(d1),
+                               "rdodiag_diff_sha256": _sha(d2)}))
+    args = (f'"{rec}" "{b}" "" "evallimit_diff_sha256={d1}={_sha(d1)}" '
+            f'"rdodiag_diff_sha256={d2}={_sha(d2)}"')
+    assert _bash(tmp_path, f"gpg_fast_ok {args}") == 0
+    d2.write_text("rd 2")
+    assert _bash(tmp_path, f"gpg_fast_ok {args}") == 1
+
+
+def test_a_rebuild_moves_the_old_binary_away(tmp_path):
+    b = tmp_path / "build" / "gpgomea"
+    b.parent.mkdir()
+    b.write_text("old")
+    assert _bash(tmp_path, f'gpg_retire "{b}"') == 0
+    assert not b.exists() and (b.parent / "gpgomea.stale").read_text() == "old"
+    assert _bash(tmp_path, f'gpg_retire "{b}"') == 0  # no binary: nothing to do
+
+
+def test_steps_6b_and_6c_use_the_measured_hashes():
+    text = (SERVER / "setup.sh").read_text()
+    b6 = text[text.index("step_gpgomea_evallimit() {"):text.index("# ---- 6c.")]
+    c6 = text[text.index("step_gpgomea_rdodiag() {"):text.index("# ---- 7. environment")]
+    for body, binary in ((b6, "$GPG_B3/gpgomea"), (c6, "$GPG_B4/gpgomea")):
+        fast = body.index("gpg_fast_ok")
+        retire = body.index(f'gpg_retire "{binary}"')
+        build = body.index("build_gpgomea.sh")
+        assert fast < retire < build  # the rebuild path first moves the old binary away
+        assert "sys.exit(0 if d['ok']" not in body  # no comparison of a constant with itself
+    assert '"diff_sha256=$REPO/$GPG_EL_DIFF=$GPG_EL_DIFF_SHA"' in b6
+    assert '"rdodiag_diff_sha256=$REPO/$GPG_RD_DIFF=$GPG_RD_DIFF_SHA"' in c6
+    assert '"evallimit_diff_sha256=$REPO/$GPG_EL_DIFF=$GPG_EL_DIFF_SHA"' in c6
+    # the records measure the patch files; they do not copy the constants
+    assert '"$GPG_EL_SRC" "$REPO/$GPG_EL_DIFF" <<' in text
+    assert '"$GPG_RD_SRC" "$REPO/$GPG_EL_DIFF" "$REPO/$GPG_RD_DIFF" <<' in text
+    assert "dsha = sha(diff)" in text and "el_sha, rd_sha = sha(el_diff), sha(rd_diff)" in text
+
+
+# ---- RV16 F2: phase_run.sh records a runner that exits non-zero and goes on
+
+
+FAIL_GP = r"""import json, sys
+from pathlib import Path
+m = json.loads(Path(sys.argv[1]).read_text())
+out = Path(sys.argv[2]) / m["name"]
+out.mkdir(parents=True, exist_ok=True)
+(out / "ran").write_text("1")
+sys.exit(1 if m["name"].endswith("-bad") else 0)
+"""
+
+
+def test_phase_run_records_a_runner_exit_and_runs_the_next_manifest(tmp_path):
+    repo, res = tmp_path / "pyMoses", tmp_path / "gomea-results"
+    g = repo / "tools" / "gomea"
+    g.mkdir(parents=True)
+    res.mkdir()
+    shutil.copy(REPO / "tools" / "gomea" / "phase_run.sh", g / "phase_run.sh")
+    (g / "gpgomea_sr_runner.py").write_text(FAIL_GP)
+    (g / "phase_report.py").write_text(
+        "import sys, pathlib\np = pathlib.Path(sys.argv[4]); p.mkdir(parents=True, exist_ok=True)"
+        "\n(p / 'verdict.json').write_text('{}')\n")
+    (repo / ".venv" / "bin").mkdir(parents=True)
+    (repo / ".venv" / "bin" / "python").symlink_to(sys.executable)
+    q = repo / "configs" / "gomea" / "tp"
+    q.mkdir(parents=True)
+    (q / "spec.json").write_text(json.dumps({"primary": []}))
+    for f, name in (("gp.json", "tp-gp-bad"), ("gp-z.json", "tp-gp-z")):
+        (q / f).write_text(json.dumps({"name": name}))
+    r = subprocess.run(["bash", "tools/gomea/phase_run.sh", "tp"], cwd=repo, capture_output=True,
+                       text=True, timeout=60, env={**os.environ, "WORKERS": "1"})
+    assert r.returncode == 3, r.stdout + r.stderr
+    assert (res / "tp" / "tp-gp-bad" / "ran").exists() and (res / "tp" / "tp-gp-z" / "ran").exists()
+    errs = (res / "tp" / "runner-errors.txt").read_text()
+    assert "runner exit 1 for configs/gomea/tp/gp.json" in errs and "gp-z" not in errs
+    assert "all done" in r.stdout
+    # all runners exit 0: exit 0
+    (q / "gp.json").write_text(json.dumps({"name": "tp-gp-good"}))
+    (res / "tp" / "runner-errors.txt").unlink()
+    r = subprocess.run(["bash", "tools/gomea/phase_run.sh", "tp"], cwd=repo, capture_output=True,
+                       text=True, timeout=60, env={**os.environ, "WORKERS": "1"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not (res / "tp" / "runner-errors.txt").exists()

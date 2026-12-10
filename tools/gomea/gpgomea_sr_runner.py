@@ -132,8 +132,12 @@ def parse_stdout(text: str) -> dict:
     out["final_program"] = prog.group(1).strip() if prog else None
     diag = re.search(r"^RDO diagnostics:\t(.*)$", text, re.M)
     if diag:  # server round 20: the diagnostic build D1 only (no key without the line)
-        out["rdo_diag"] = {k: int(v) for k, v in
-                           (kv.split("=", 1) for kv in diag.group(1).strip().split("\t"))}
+        try:
+            out["rdo_diag"] = {k: int(v) for k, v in
+                               (kv.split("=", 1) for kv in diag.group(1).strip().split("\t"))}
+        except ValueError:  # RV16 F2: a malformed line does not stop the run or the pool
+            out["rdo_diag"] = None
+            out["rdo_diag_error"] = diag.group(0)
     return out
 
 
@@ -142,6 +146,31 @@ def _limit(mem_mb):
     def fn():
         lim = int(mem_mb) * 2**20
         resource.setrlimit(resource.RLIMIT_AS, (lim, lim))
+
+    return fn
+
+
+def _die_with_parent() -> None:
+    """Server round 20 (RV16 F2): the child gets SIGKILL when its worker process dies (for
+    example when the pool is terminated), so no GP-GOMEA process is left as an orphan. Linux
+    prctl(PR_SET_PDEATHSIG); elsewhere nothing. The child stays in the process group of the
+    round, so stop.sh still reaches it."""
+    try:
+        import ctypes
+        import signal
+        ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
+    except (OSError, AttributeError):
+        pass
+
+
+def _preexec(mem_mb):
+    """The preexec function of a run: the parent-death signal, then the memory limit (if any)."""
+    lim = _limit(mem_mb) if mem_mb else None
+
+    def fn():
+        _die_with_parent()
+        if lim is not None:
+            lim()
 
     return fn
 
@@ -280,6 +309,27 @@ def file_sha256(path) -> str:
 
 
 def _run_one(job: dict) -> dict:
+    """One run. Server round 20 (RV16 F2): an exception of the run (for example a missing
+    binary) gives a summary with status "error" and the reason, so it does not stop the pool and
+    the other runs of the manifest. `subprocess.run` kills the child on an exception, and the
+    child dies with its worker (`_die_with_parent`)."""
+    try:
+        return _run_one_inner(job)
+    except Exception as exc:  # noqa: BLE001 - every error of one run is recorded, not raised
+        summary = {"run_id": job.get("run_id"), "task": job.get("task"), "arm": job.get("arm"),
+                   "seed": job.get("seed"), "argv": job.get("argv"), "status": "error",
+                   "error": f"{type(exc).__name__}: {exc}", "train_nmse": None,
+                   "val_nmse": None, "test_nmse": None}
+        try:
+            run_dir = Path(job["run_dir"])
+            run_dir.mkdir(parents=True, exist_ok=True)
+            (run_dir / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True))
+        except Exception:  # noqa: BLE001 - the summary is still returned to the pool
+            pass
+        return summary
+
+
+def _run_one_inner(job: dict) -> dict:
     run_dir = Path(job["run_dir"])
     run_dir.mkdir(parents=True, exist_ok=True)
     summary_path = run_dir / "summary.json"
@@ -310,7 +360,7 @@ def _run_one(job: dict) -> dict:
             timeout=job["wall_cap_s"],
             env={**os.environ, "OMP_NUM_THREADS": "1"},
             cwd=run_dir,
-            **({"preexec_fn": _limit(mem)} if mem else {}),
+            preexec_fn=_preexec(mem),
         )
         out, exit_code = proc.stdout, proc.returncode
         (run_dir / "stderr.txt").write_text(proc.stderr)

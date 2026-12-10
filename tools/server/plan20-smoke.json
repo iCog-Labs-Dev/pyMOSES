@@ -43,7 +43,11 @@
         ".venv/bin/python",
         "tools/server/rdodiag_compare.py",
         "{results}/server-smoke20-1bp-probe/server-smoke20-1bp-probe-gp-sb-diag",
-        "{state}/smoke20-rdodiag-check.json"
+        "{state}/smoke20-rdodiag-check.json",
+        "--manifest",
+        "configs/gomea/server-smoke20-1bp-probe/gp-sb-diag.json",
+        "--build-record",
+        "{results}/server-run/gpgomea-rdodiag-build.json"
       ],
       "record": "{state}/smoke20-rdodiag-check.json"
     },

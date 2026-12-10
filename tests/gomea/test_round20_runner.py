@@ -269,3 +269,84 @@ def test_the_smoke_script_has_a_help_text():
                                             "gpgomea_evallimit_smoke.py"), "--help"],
                        capture_output=True, text=True)
     assert r.returncode == 0 and "--write-expected" in r.stdout
+
+
+# ---- RV16 F2: one failed run does not stop the other runs of a manifest
+
+
+def test_a_missing_binary_gives_an_error_summary(tmp_path):
+    j = _gpg_job(tmp_path)
+    Path(j["argv"][0]).unlink()
+    s = gpg._run_one(j)
+    assert s["status"] == "error" and s["error"].startswith("FileNotFoundError")
+    assert json.loads((Path(j["run_dir"]) / "summary.json").read_text()) == s
+    assert s["test_nmse"] is None
+
+
+def test_a_malformed_d1_line_does_not_raise():
+    out = "Test fit:\t2.0\nRDO diagnostics:\trdo_calls=1\tjunk\n"
+    p = gpg.parse_stdout(out)
+    assert p["rdo_diag"] is None and p["rdo_diag_error"].startswith("RDO diagnostics:")
+    p = gpg.parse_stdout("RDO diagnostics:\trdo_calls=x\n")
+    assert p["rdo_diag"] is None
+
+
+def test_the_pool_runs_every_job_when_one_binary_is_missing(tmp_path):
+    """gp-sb-diag.json when setup.sh step 6c failed: the D1 arm has no binary. Its runs get an
+    error summary; the reference runs of the same manifest run and the runner exits 0."""
+    m = gpg_manifest(tmp_path)
+    m["datasets"] = ["D"]
+    m["arms"]["B"] = dict(m["arms"]["A"], binary=str(tmp_path / "no-such-build" / "gpgomea"))
+    mp = tmp_path / "m.json"
+    mp.write_text(json.dumps(m))
+    r = subprocess.run([sys.executable, str(TOOLS / "gpgomea_sr_runner.py"), str(mp),
+                        str(tmp_path / "out"), "--workers", "2"], capture_output=True,
+                       text=True, timeout=300)
+    assert r.returncode == 0, r.stderr
+    got = {s["arm"]: s for s in (json.loads(f.read_text())
+                                 for f in (tmp_path / "out" / "g").glob("runs/*/summary.json"))}
+    assert got["A"]["status"] == "ok"
+    assert got["B"]["status"] == "error" and "FileNotFoundError" in got["B"]["error"]
+
+
+def test_the_child_dies_with_its_worker(tmp_path):
+    """No orphan: a run's child gets SIGKILL when its worker process dies (the pool terminates
+    its workers when the runner stops)."""
+    import os
+    import signal
+    import time
+    code = ("import subprocess, sys, time\n"
+            f"sys.path.insert(0, {str(TOOLS)!r})\n"
+            "import gpgomea_sr_runner as g\n"
+            "p = subprocess.Popen(['sleep', '60'], preexec_fn=g._preexec(None))\n"
+            "print(p.pid, flush=True)\n"
+            "time.sleep(60)\n")
+    w = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+    child = int(w.stdout.readline())
+    try:
+        os.kill(w.pid, signal.SIGKILL)
+        w.wait(timeout=10)
+        for _ in range(50):
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                break
+            # a zombie of init still answers signal 0; read its state
+            st = Path(f"/proc/{child}/stat")
+            if st.exists() and st.read_text().split()[2] == "Z":
+                break
+            time.sleep(0.1)
+        else:
+            pytest.fail("the child of the killed worker still runs")
+    finally:
+        try:
+            os.kill(child, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def test_the_memory_limit_stays_with_the_parent_death_signal(tmp_path):
+    j = _gpg_job(tmp_path, manifest_kw={"mem_limit_mb": 1500})
+    s = gpg._run_one(j)
+    assert s["status"] == "ok"
+    assert int((Path(j["run_dir"]) / "rlimit.txt").read_text()) == 1500 * 2**20

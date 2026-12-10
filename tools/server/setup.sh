@@ -360,12 +360,13 @@ GPG_B3=$RES/gpgomea-evallimit-build
 GPG_EL_JSON=$SR/gpgomea-evallimit-build.json
 GPG_EL_SMOKE=$SR/gpgomea-evallimit-smoke.json
 el_json() {  # ok route error
-    .venv/bin/python - "$1" "$2" "$3" "$GPG_EL_JSON" "$GPG_B3/gpgomea" "$GPG_EL_SMOKE" "$GPG_EL_SRC" "$GPG_EL_DIFF_SHA" <<'EOF'
+    .venv/bin/python - "$1" "$2" "$3" "$GPG_EL_JSON" "$GPG_B3/gpgomea" "$GPG_EL_SMOKE" "$GPG_EL_SRC" "$REPO/$GPG_EL_DIFF" <<'EOF'
 import hashlib, json, os, subprocess, sys
-ok, route, err, out, b, smoke, src, dsha = sys.argv[1:]
+ok, route, err, out, b, smoke, src, diff = sys.argv[1:]
 def sha(p):
     try: return hashlib.sha256(open(p, "rb").read()).hexdigest()
     except OSError: return None
+dsha = sha(diff)  # RV16 F3: the measured SHA-256 of the patch file that was applied
 s = json.load(open(smoke)) if os.path.exists(smoke) else None
 head = subprocess.run(["git", "-C", src, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
 rec = {"ok": ok == "1", "route": route or None, "error": err or None, "gp_gomea_commit": head or None,
@@ -381,18 +382,44 @@ el_smoke() {
     .venv/bin/python tools/server/gpgomea_evallimit_smoke.py "$GPG_B3/gpgomea" "$RES/phase1f/datasets" \
         --out "$GPG_EL_SMOKE" >> "$GPG_LOG" 2>&1
 }
+# RV16 F3: the fast path of 6b and 6c. The record must say ok, its measured patch hashes must
+# equal the expected constants, the patch files must still have them, and the binary on disk
+# must have the SHA-256 that the record measured after the build.
+# gpg_fast_ok JSON BINARY EXTRA_KEY KEY=FILE=SHA...   (EXTRA_KEY: a record key that must be true, or "")
+gpg_fast_ok() {
+    .venv/bin/python - "$@" <<'EOF3'
+import hashlib, json, sys
+rec, binary, extra, *checks = sys.argv[1:]
+def sha(p):
+    try: return hashlib.sha256(open(p, "rb").read()).hexdigest()
+    except OSError: return None
+try: d = json.load(open(rec))
+except (OSError, ValueError): sys.exit(1)
+ok = d.get("ok") is True and (not extra or d.get(extra) is True)
+ok = ok and d.get("binary_sha256") is not None and d.get("binary_sha256") == sha(binary)
+for c in checks:
+    key, path, want = c.split("=", 2)
+    ok = ok and d.get(key) == want and sha(path) == want
+sys.exit(0 if ok else 1)
+EOF3
+}
+# RV16 F3: a rebuild first moves the old binary away, so a failed rebuild leaves no stale binary
+gpg_retire() {  # BINARY
+    if [ -e "$1" ]; then mv -f "$1" "$1.stale" && echo "moved the old binary to $1.stale" >> "$GPG_LOG"; fi
+}
 el_matches() {
     .venv/bin/python -c "import json; print(json.load(open('$GPG_EL_SMOKE')).get('matches_local'))" 2>/dev/null
 }
 step_gpgomea_evallimit() {
     if [ -z "${REBUILD_GPGOMEA:-}" ] && [ -f "$GPG_EL_JSON" ] && [ -x "$GPG_B3/gpgomea" ] \
-       && .venv/bin/python -c "import json,sys; d=json.load(open('$GPG_EL_JSON')); sys.exit(0 if d['ok'] and d['exact'] else 1)" 2>/dev/null \
+       && gpg_fast_ok "$GPG_EL_JSON" "$GPG_B3/gpgomea" exact "diff_sha256=$REPO/$GPG_EL_DIFF=$GPG_EL_DIFF_SHA" 2>/dev/null \
        && el_smoke; then
         record gpgomea-el OK "already built; the search stops at its limit; output matches local: $(el_matches)"
         return 0
     fi
     rm -f "$GPG_EL_SMOKE"
     echo "=== $(date -u +%FT%TZ) step 6b (exact evaluation limit)" >> "$GPG_LOG"
+    gpg_retire "$GPG_B3/gpgomea"
     local route
     route=$(.venv/bin/python -c "import json; d=json.load(open('$GPG_JSON')); print(d['route'] if d.get('ok') and d.get('route') else '')" 2>/dev/null)
     if [ -z "$route" ] || [ ! -d "$GPG_SRC/.git" ]; then
@@ -442,12 +469,13 @@ GPG_RD_SRC=$RES/src/GP-GOMEA-rdodiag
 GPG_B4=$RES/gpgomea-rdodiag-build
 GPG_RD_JSON=$SR/gpgomea-rdodiag-build.json
 rd_json() {  # ok route error
-    .venv/bin/python - "$1" "$2" "$3" "$GPG_RD_JSON" "$GPG_B4/gpgomea" "$GPG_RD_SRC" "$GPG_EL_DIFF_SHA" "$GPG_RD_DIFF_SHA" <<'EOF2'
+    .venv/bin/python - "$1" "$2" "$3" "$GPG_RD_JSON" "$GPG_B4/gpgomea" "$GPG_RD_SRC" "$REPO/$GPG_EL_DIFF" "$REPO/$GPG_RD_DIFF" <<'EOF2'
 import hashlib, json, os, subprocess, sys
-ok, route, err, out, b, src, el_sha, rd_sha = sys.argv[1:]
+ok, route, err, out, b, src, el_diff, rd_diff = sys.argv[1:]
 def sha(p):
     try: return hashlib.sha256(open(p, "rb").read()).hexdigest()
     except OSError: return None
+el_sha, rd_sha = sha(el_diff), sha(rd_diff)  # RV16 F3: measured, not the expected constants
 head = subprocess.run(["git", "-C", src, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
 rec = {"ok": ok == "1", "route": route or None, "error": err or None, "gp_gomea_commit": head or None,
        "evallimit_diff_sha256": el_sha, "rdodiag_diff_sha256": rd_sha, "binary": b,
@@ -457,11 +485,14 @@ EOF2
 }
 step_gpgomea_rdodiag() {
     if [ -z "${REBUILD_GPGOMEA:-}" ] && [ -f "$GPG_RD_JSON" ] && [ -x "$GPG_B4/gpgomea" ] \
-       && .venv/bin/python -c "import json,sys; d=json.load(open('$GPG_RD_JSON')); sys.exit(0 if d['ok'] and d['rdodiag_diff_sha256'] == '$GPG_RD_DIFF_SHA' else 1)" 2>/dev/null; then
+       && gpg_fast_ok "$GPG_RD_JSON" "$GPG_B4/gpgomea" "" \
+              "evallimit_diff_sha256=$REPO/$GPG_EL_DIFF=$GPG_EL_DIFF_SHA" \
+              "rdodiag_diff_sha256=$REPO/$GPG_RD_DIFF=$GPG_RD_DIFF_SHA" 2>/dev/null; then
         record gpgomea-rd OK "already built"
         return 0
     fi
     echo "=== $(date -u +%FT%TZ) step 6c (diagnostic build D1)" >> "$GPG_LOG"
+    gpg_retire "$GPG_B4/gpgomea"
     local route
     route=$(.venv/bin/python -c "import json; d=json.load(open('$GPG_JSON')); print(d['route'] if d.get('ok') and d.get('route') else '')" 2>/dev/null)
     if [ -z "$route" ] || [ ! -d "$GPG_SRC/.git" ]; then

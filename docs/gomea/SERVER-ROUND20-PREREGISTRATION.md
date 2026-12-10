@@ -203,9 +203,20 @@ phase 1bp runs these two runs again in its own directory. Nobody reads an NMSE f
 **The D1 check** (step `rdodiag-check` of `round20`, `tools/server/rdodiag_compare.py`): for Con
 and Yac, the SB-LS run and the SB-LS-DIAG run must both be ok and have the same final program,
 the same search evaluation count (`actual_evals`), the same stdout count (`evaluations`) and the
-same node count; the D1 run must have the counters (`rdo_diag`). The record is
-`server-run20/rdodiag-check.json`. A failure marks the step "failed"; the plan goes on. If
-step 6c failed, the 2 D1 runs fail and the check fails; the rest of the probe does not change.
+same node count; the D1 run must have the counters (`rdo_diag`). The expected pairs come from the
+manifest `gp-sb-diag.json` (Con and Yac, split 1), so a missing run or summary fails the check
+(RV16 F1). The check also compares the SHA-256 of the D1 binary with the record
+`server-run/gpgomea-rdodiag-build.json`, which must say ok. The record is
+`server-run20/rdodiag-check.json`. A failure marks the step "failed"; the plan goes on.
+
+**One failed run (RV16 F2).** The runner catches the error of each run: a missing binary, a bad
+`RDO diagnostics:` line or another exception gives a summary with status "error" and the reason.
+The other runs of the manifest go on. A run's GP-GOMEA process gets SIGKILL when its worker dies,
+so no run is left as an orphan. If step 6c failed, setup.sh leaves no D1 binary (F3). Then the 2
+D1 runs get an error summary, the 2 SB-LS reference runs of `gp-sb-diag.json` run as normal, and
+the D1 check fails. The rest of the probe does not change. When a runner itself exits non-zero,
+`phase_run.sh` writes the line into `<phase>/runner-errors.txt`, runs the next manifests and exits
+3 at the end. The orchestrator then retries the step once and marks it "failed".
 
 **Gate (the agent reads the bundle of `round20`):**
 
@@ -454,6 +465,13 @@ W = min(11, floor((65,536 − 6,553) / per-run MB)) (`resources.py`, round 19 `e
 * For SB, `--validation` only changes the training rows (one elitist).
 
 ## Limits
+
+* **Open (RV16 F4, pre-existing; the user, 2026-12-10: fix later):** a run without a summary drops
+  out of its pair (`phase_report.py`: the pairs are the seeds that both arms have). "Failed runs
+  count as infinitely bad" holds only for a run with a summary that is not ok. After F2 every run
+  that starts writes a summary, but a run that never starts (for example a stopped round) has
+  none. The report shows the number of pairs. The findings report checks that each family has
+  60 pairs and names each missing pair.
 
 * Paired with round 16, not run beside it (difference 8).
 * Linear scaling differs (difference 2), so a GPG-20K "worse" does not separate the search from

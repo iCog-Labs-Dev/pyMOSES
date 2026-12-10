@@ -271,8 +271,12 @@ FULL_MANIFEST_MB = _non_default_mb((n, v[2]) for n, v in MANIFESTS.items())
 
 # the D1 check of the probe (a choice step of round20, after the probe; tools/server/rdodiag_compare.py)
 def rdodiag_step(phase: str, sid: str) -> dict:
+    """RV16 F1: the expected pairs come from the manifest; the D1 binary is checked against the
+    build record of setup.sh step 6c."""
     record = f"{{state}}/{sid}.json"
     return {"id": sid, "type": "choice",
             "argv": [".venv/bin/python", "tools/server/rdodiag_compare.py",
-                     f"{{results}}/{phase}/{phase}-gp-sb-diag", record],
+                     f"{{results}}/{phase}/{phase}-gp-sb-diag", record,
+                     "--manifest", f"configs/gomea/{phase}/gp-sb-diag.json",
+                     "--build-record", "{results}/server-run/gpgomea-rdodiag-build.json"],
             "record": record}

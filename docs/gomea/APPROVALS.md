@@ -918,3 +918,12 @@ user confirms it.
   (SHA-256 check of the patch, not fatal), with its D1 runs in the round20 probe step and a server
   check that D1 gives the same final program and evaluation counts as the build of step 6b (same
   seed). Still not an approval to run: the pre-registration waits for the user's approval.
+* **Round 20 RV16 build fixes (2026-12-10), origin: the user, on the coordinator's
+  recommendation:** "go with your recommendations". The review is
+  `agent-reviews/self-build-round20-gpgomea-2026-12-10.md`. Fixed: F1 (the D1 check takes its
+  pairs from the manifest and checks the D1 binary against its build record), F2 (one failed
+  run gives an error summary and does not stop the other runs; no orphan GP-GOMEA process;
+  `phase_run.sh` records a runner that exits non-zero), F3 (steps 6b and 6c record and compare
+  measured hashes; a rebuild moves the old binary away), F5 (the plan time estimates equal the
+  pre-registration). F4 (a missing summary drops a pair; pre-existing) stays open and is in the
+  pre-registration, "Limits". Still not an approval to run.

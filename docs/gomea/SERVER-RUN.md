@@ -2108,7 +2108,12 @@ builds into `../gomea-results/gpgomea-rdodiag-build/` (record
 prints one stdout line, `RDO diagnostics:` with `rdo_calls`, `rdo_impossible`, `rdo_no_branch`,
 `lib_query_nonfinite`, `lib_search_inf`, `const_inserts` and `const_inserts_after_inf`; the runner
 puts them into the summary key `rdo_diag`. Step 6c is not fatal: setup shows `gpgomea-rd`, and
-only the 2 D1 runs of the probe need it.
+only the 2 D1 runs of the probe need it. The records of steps 6b and 6c hold the measured SHA-256
+of the patch files and of the binary. The "already built" path uses a binary only when the
+record says ok, the patch files and the record have the expected SHA-256, and the binary has the
+recorded SHA-256. A rebuild first moves the old binary to `gpgomea.stale`, so a failed rebuild
+leaves no binary that a run can use (RV16 F3). The D1 check also compares the D1 binary with its
+record (RV16 F1).
 
 **One-time server steps before the round** (after the user approves the pre-registration and the
 push): as in round 19 (status of the earlier round, `rm -rf /tmp/pytest-of-jovyan`, `git pull
