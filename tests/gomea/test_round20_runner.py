@@ -333,7 +333,10 @@ def test_the_child_dies_with_its_worker(tmp_path):
                 break
             # a zombie of init still answers signal 0; read its state
             st = Path(f"/proc/{child}/stat")
-            if st.exists() and st.read_text().split()[2] == "Z":
+            try:
+                if st.exists() and st.read_text().split()[2] == "Z":
+                    break
+            except (FileNotFoundError, ProcessLookupError):  # reaped after exists(): gone
                 break
             time.sleep(0.1)
         else:
