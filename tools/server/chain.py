@@ -55,6 +55,7 @@ PLAN_FILES = {
     "round18b": "plan18b.json", "smoke18b": "plan18b-smoke.json",
     "round19": "plan19.json", "smoke19": "plan19-smoke.json",
     "round19b": "plan19b.json", "smoke19b": "plan19b-smoke.json",
+    "round20": "plan20.json", "smoke20": "plan20-smoke.json",
 }
 
 

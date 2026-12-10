@@ -1,0 +1,233 @@
+{
+  "phase": "1bp",
+  "metrics": {
+    "Air": "test_nmse",
+    "Con": "test_nmse",
+    "Dow": "test_nmse",
+    "EnC": "test_nmse",
+    "EnH": "test_nmse",
+    "Tow": "test_nmse",
+    "Yac": "test_nmse"
+  },
+  "primary": [],
+  "extend": false,
+  "pooled_problems": [
+    "Air",
+    "Con",
+    "EnC",
+    "EnH",
+    "Tow",
+    "Yac"
+  ],
+  "partners": {
+    "dirs": [
+      "../gomea-results/phase1bk/phase1bk-sr",
+      "../gomea-results/phase1bk/phase1bk-sr-100K",
+      "../gomea-results/phase1bk/phase1bk-sr-Dow"
+    ],
+    "pairs": {
+      "GPG-20K": "BASE-TLS",
+      "GPG-SIZE": "BASE-TLS",
+      "GPG-CPU": "BASE-TLS",
+      "GPG-100K": "BASE-TLS-100K"
+    }
+  },
+  "contrast_families": [
+    {
+      "name": "P",
+      "role": "primary",
+      "contrasts": [
+        [
+          "gpg20k-vs-basetls",
+          "GPG-20K",
+          "BASE-TLS",
+          "test_nmse"
+        ],
+        [
+          "gpg100k-vs-basetls100k",
+          "GPG-100K",
+          "BASE-TLS-100K",
+          "test_nmse"
+        ]
+      ]
+    },
+    {
+      "name": "M",
+      "role": "secondary",
+      "contrasts": [
+        [
+          "gpgsize-vs-basetls",
+          "GPG-SIZE",
+          "BASE-TLS",
+          "test_nmse"
+        ],
+        [
+          "gpgcpu-vs-basetls",
+          "GPG-CPU",
+          "BASE-TLS",
+          "test_nmse"
+        ]
+      ]
+    },
+    {
+      "name": "S",
+      "role": "secondary",
+      "contrasts": [
+        [
+          "gpg20k-vs-basetls-train",
+          "GPG-20K",
+          "BASE-TLS",
+          "train_nmse"
+        ],
+        [
+          "gpg20k-vs-basetls-size",
+          "GPG-20K",
+          "BASE-TLS",
+          "program_size"
+        ],
+        [
+          "gpg20k-vs-basetls-cpu",
+          "GPG-20K",
+          "BASE-TLS",
+          "cpu_s"
+        ],
+        [
+          "gpg100k-vs-basetls100k-train",
+          "GPG-100K",
+          "BASE-TLS-100K",
+          "train_nmse"
+        ],
+        [
+          "gpg100k-vs-basetls100k-size",
+          "GPG-100K",
+          "BASE-TLS-100K",
+          "program_size"
+        ],
+        [
+          "gpg100k-vs-basetls100k-cpu",
+          "GPG-100K",
+          "BASE-TLS-100K",
+          "cpu_s"
+        ],
+        [
+          "gpgsize-vs-basetls-train",
+          "GPG-SIZE",
+          "BASE-TLS",
+          "train_nmse"
+        ],
+        [
+          "gpgsize-vs-basetls-size",
+          "GPG-SIZE",
+          "BASE-TLS",
+          "program_size"
+        ],
+        [
+          "gpgsize-vs-basetls-cpu",
+          "GPG-SIZE",
+          "BASE-TLS",
+          "cpu_s"
+        ],
+        [
+          "gpgcpu-vs-basetls-train",
+          "GPG-CPU",
+          "BASE-TLS",
+          "train_nmse"
+        ],
+        [
+          "gpgcpu-vs-basetls-size",
+          "GPG-CPU",
+          "BASE-TLS",
+          "program_size"
+        ],
+        [
+          "gpgcpu-vs-basetls-cpu",
+          "GPG-CPU",
+          "BASE-TLS",
+          "cpu_s"
+        ],
+        [
+          "gpg-gain-100k-vs-20k",
+          "GPG-100K",
+          "BASE-TLS-100K",
+          "GPG-20K",
+          "BASE-TLS",
+          "test_nmse"
+        ],
+        [
+          "gpgsize-vs-gpg20k",
+          "GPG-SIZE",
+          "GPG-20K",
+          "test_nmse"
+        ],
+        [
+          "gpgsize-vs-gpg20k-size",
+          "GPG-SIZE",
+          "GPG-20K",
+          "program_size"
+        ]
+      ]
+    },
+    {
+      "name": "D",
+      "role": "descriptive",
+      "per_dataset": true,
+      "contrasts": [
+        [
+          "gpg20k-vs-basetls",
+          "GPG-20K",
+          "BASE-TLS",
+          "test_nmse"
+        ],
+        [
+          "gpg100k-vs-basetls100k",
+          "GPG-100K",
+          "BASE-TLS-100K",
+          "test_nmse"
+        ],
+        [
+          "gpgsize-vs-basetls",
+          "GPG-SIZE",
+          "BASE-TLS",
+          "test_nmse"
+        ],
+        [
+          "gpgcpu-vs-basetls",
+          "GPG-CPU",
+          "BASE-TLS",
+          "test_nmse"
+        ]
+      ]
+    },
+    {
+      "name": "DD",
+      "role": "descriptive",
+      "per_dataset": true,
+      "problems": [
+        "Dow"
+      ],
+      "contrasts": [
+        [
+          "dow-gpg20k-vs-basetls",
+          "GPG-20K",
+          "BASE-TLS",
+          "test_nmse"
+        ],
+        [
+          "dow-gpgsize-vs-basetls",
+          "GPG-SIZE",
+          "BASE-TLS",
+          "test_nmse"
+        ],
+        [
+          "dow-gpgcpu-vs-basetls",
+          "GPG-CPU",
+          "BASE-TLS",
+          "test_nmse"
+        ]
+      ]
+    }
+  ],
+  "size_terms": true,
+  "gpgomea_moses_size": true,
+  "run_table": true
+}

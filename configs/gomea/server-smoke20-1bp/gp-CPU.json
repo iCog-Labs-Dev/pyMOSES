@@ -1,0 +1,73 @@
+{
+  "name": "server-smoke20-1bp-gp-CPU",
+  "datasets_dir": "../gomea-results/phase1f/datasets",
+  "datasets": [
+    "Tow",
+    "Air",
+    "Con",
+    "Dow",
+    "EnC",
+    "EnH",
+    "Yac"
+  ],
+  "splits": [
+    1,
+    2
+  ],
+  "wall_cap_s": 300,
+  "mem_limit_mb": 6144,
+  "arms": {
+    "GPG-CPU": {
+      "binary": "../gomea-results/gpgomea-evallimit-build/gpgomea",
+      "train": "train",
+      "standardize_target": true,
+      "progress": true,
+      "moses_size": true,
+      "argv": [
+        "--linearscaling",
+        "--functions",
+        "+_*_p/",
+        "--erc",
+        "--gomea",
+        "--ims",
+        "4_1",
+        "--popsize",
+        "64",
+        "--generations",
+        "-1",
+        "--initmaxtreeheight",
+        "4"
+      ],
+      "argv_by_dataset": {
+        "Air": [
+          "--time",
+          "5"
+        ],
+        "Con": [
+          "--time",
+          "5"
+        ],
+        "Dow": [
+          "--time",
+          "5"
+        ],
+        "EnC": [
+          "--time",
+          "5"
+        ],
+        "EnH": [
+          "--time",
+          "5"
+        ],
+        "Tow": [
+          "--time",
+          "5"
+        ],
+        "Yac": [
+          "--time",
+          "5"
+        ]
+      }
+    }
+  }
+}

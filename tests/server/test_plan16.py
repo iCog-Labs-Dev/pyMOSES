@@ -314,8 +314,10 @@ def test_datasets_and_fresh_splits_and_no_extension():
 # design. It is a later round, not an earlier one. Server round 18 (1bm and 1bm-b) pairs with
 # rounds 16 and 17 in the same way (SERVER-ROUND18-PREREGISTRATION.md, "Rules"). The local
 # phase 1bn uses splits 81-90 so that BASE-TLS of round 16 is on the same splits
-# (PHASE1BN-PREREGISTRATION.md, "Data").
-LATER = ("phase1bl", "phase1bl-a", "phase1bm", "phase1bm-b", "phase1bn", "phase1bo", "phase1bo-a")
+# (PHASE1BN-PREREGISTRATION.md, "Data"). Server round 20 (1bp) pairs C++ GP-GOMEA with round 16
+# in the same way (SERVER-ROUND20-PREREGISTRATION.md, "Data").
+LATER = ("phase1bl", "phase1bl-a", "phase1bm", "phase1bm-b", "phase1bn", "phase1bo", "phase1bo-a",
+         "phase1bp")
 
 
 def test_splits_81_to_90_are_new():

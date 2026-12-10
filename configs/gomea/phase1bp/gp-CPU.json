@@ -1,0 +1,81 @@
+{
+  "name": "phase1bp-gp-CPU",
+  "datasets_dir": "../gomea-results/phase1f/datasets",
+  "datasets": [
+    "Tow",
+    "Air",
+    "Con",
+    "Dow",
+    "EnC",
+    "EnH",
+    "Yac"
+  ],
+  "splits": [
+    81,
+    82,
+    83,
+    84,
+    85,
+    86,
+    87,
+    88,
+    89,
+    90
+  ],
+  "wall_cap_s": 7200,
+  "mem_limit_mb": 6144,
+  "arms": {
+    "GPG-CPU": {
+      "binary": "../gomea-results/gpgomea-evallimit-build/gpgomea",
+      "train": "train",
+      "standardize_target": true,
+      "progress": true,
+      "moses_size": true,
+      "argv": [
+        "--linearscaling",
+        "--functions",
+        "+_*_p/",
+        "--erc",
+        "--gomea",
+        "--ims",
+        "4_1",
+        "--popsize",
+        "64",
+        "--generations",
+        "-1",
+        "--initmaxtreeheight",
+        "4"
+      ],
+      "argv_by_dataset": {
+        "Air": [
+          "--time",
+          "560"
+        ],
+        "Con": [
+          "--time",
+          "425"
+        ],
+        "Dow": [
+          "--time",
+          "366"
+        ],
+        "EnC": [
+          "--time",
+          "320"
+        ],
+        "EnH": [
+          "--time",
+          "345"
+        ],
+        "Tow": [
+          "--time",
+          "1896"
+        ],
+        "Yac": [
+          "--time",
+          "305"
+        ]
+      }
+    }
+  }
+}
