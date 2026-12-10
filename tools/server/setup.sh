@@ -34,8 +34,14 @@
 #               its smoke run (tools/server/gpgomea_evallimit_smoke.py: the search must stop
 #               exactly at its limit). NOT fatal; result in server-run/gpgomea-evallimit-build.json.
 #               REBUILD_GPGOMEA=1 rebuilds it too.
+#   6c. gpgomea-rd  (server round 20) the diagnostic build D1: the source of 6b plus
+#               docs/gomea/round20/gpgomea-rdodiag.diff (both patches checked by their SHA-256;
+#               counters of the RDO path in one stdout line, no change of the search), built
+#               with the toolchain route of step 6 into ../gomea-results/gpgomea-rdodiag-build/.
+#               NOT fatal (only the two D1 runs of the round 20 probe need it); result in
+#               server-run/gpgomea-rdodiag-build.json. REBUILD_GPGOMEA=1 rebuilds it too.
 #   7. env      server-run/environment.json (machine, limits, versions, git, pip freeze)
-# Exit code 0 when every required step (all but 1, 6 and 6b) is OK.
+# Exit code 0 when every required step (all but 1, 6, 6b and 6c) is OK.
 set -u
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$REPO" || exit 1
@@ -429,6 +435,71 @@ step_gpgomea_evallimit() {
     return 0
 }
 
+# ---- 6c. the diagnostic build D1 of the RDO path (server round 20; non-fatal)
+GPG_RD_DIFF=docs/gomea/round20/gpgomea-rdodiag.diff
+GPG_RD_DIFF_SHA=1afae6a0b5b06e6066c90dfcbea684257260c556114acc4699252de0c4bd3c23
+GPG_RD_SRC=$RES/src/GP-GOMEA-rdodiag
+GPG_B4=$RES/gpgomea-rdodiag-build
+GPG_RD_JSON=$SR/gpgomea-rdodiag-build.json
+rd_json() {  # ok route error
+    .venv/bin/python - "$1" "$2" "$3" "$GPG_RD_JSON" "$GPG_B4/gpgomea" "$GPG_RD_SRC" "$GPG_EL_DIFF_SHA" "$GPG_RD_DIFF_SHA" <<'EOF2'
+import hashlib, json, os, subprocess, sys
+ok, route, err, out, b, src, el_sha, rd_sha = sys.argv[1:]
+def sha(p):
+    try: return hashlib.sha256(open(p, "rb").read()).hexdigest()
+    except OSError: return None
+head = subprocess.run(["git", "-C", src, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+rec = {"ok": ok == "1", "route": route or None, "error": err or None, "gp_gomea_commit": head or None,
+       "evallimit_diff_sha256": el_sha, "rdodiag_diff_sha256": rd_sha, "binary": b,
+       "binary_sha256": sha(b)}
+json.dump(rec, open(out + ".tmp", "w"), indent=1); os.replace(out + ".tmp", out)
+EOF2
+}
+step_gpgomea_rdodiag() {
+    if [ -z "${REBUILD_GPGOMEA:-}" ] && [ -f "$GPG_RD_JSON" ] && [ -x "$GPG_B4/gpgomea" ] \
+       && .venv/bin/python -c "import json,sys; d=json.load(open('$GPG_RD_JSON')); sys.exit(0 if d['ok'] and d['rdodiag_diff_sha256'] == '$GPG_RD_DIFF_SHA' else 1)" 2>/dev/null; then
+        record gpgomea-rd OK "already built"
+        return 0
+    fi
+    echo "=== $(date -u +%FT%TZ) step 6c (diagnostic build D1)" >> "$GPG_LOG"
+    local route
+    route=$(.venv/bin/python -c "import json; d=json.load(open('$GPG_JSON')); print(d['route'] if d.get('ok') and d.get('route') else '')" 2>/dev/null)
+    if [ -z "$route" ] || [ ! -d "$GPG_SRC/.git" ]; then
+        rd_json 0 "" "the stock GP-GOMEA build of step 6 is not OK"
+        record gpgomea-rd FAILED "needs step 6 (the D1 probe runs will fail)"; return 1
+    fi
+    if ! echo "$GPG_EL_DIFF_SHA  $GPG_EL_DIFF" | sha256sum -c --status - \
+       || ! echo "$GPG_RD_DIFF_SHA  $GPG_RD_DIFF" | sha256sum -c --status -; then
+        rd_json 0 "$route" "a patch file has another SHA-256"
+        record gpgomea-rd FAILED "wrong patch file (the D1 probe runs will fail)"; return 1
+    fi
+    if ! (
+        rm -rf "$GPG_RD_SRC" || exit 1
+        git clone -q "$GPG_SRC" "$GPG_RD_SRC" || exit 1
+        git -C "$GPG_RD_SRC" checkout -q "$GPG_COMMIT" || exit 1
+        git -C "$GPG_RD_SRC" apply "$REPO/$GPG_EL_DIFF" || exit 1
+        git -C "$GPG_RD_SRC" apply "$REPO/$GPG_RD_DIFF" || exit 1
+        mkdir -p "$GPG_B4" || exit 1
+        [ -d "$GPG_B4/armadillo-code-14.0.2" ] || cp -r "$GPG_B1/armadillo-code-14.0.2" "$GPG_B4/" || exit 1
+        if [ "$route" = conda ]; then
+            CENV=$TC/gpgomea-env
+            export PATH="$CENV/bin:$PATH"
+            if [ -x "$CENV/bin/x86_64-conda-linux-gnu-g++" ]; then export GPGOMEA_CXX=$CENV/bin/x86_64-conda-linux-gnu-g++
+            else export GPGOMEA_CXX=$CENV/bin/g++; fi
+            export GPGOMEA_CXXFLAGS="-I$CENV/include"
+            export GPGOMEA_LDFLAGS="-L$CENV/lib -Wl,-rpath,$CENV/lib -Wl,-rpath-link,$CENV/lib"
+        fi
+        echo "route $route: $("${GPGOMEA_CXX:-g++}" --version | head -1)"
+        bash tools/gomea/build_gpgomea.sh "$GPG_RD_SRC" "$GPG_B4" || exit 1
+    ) >> "$GPG_LOG" 2>&1; then
+        rd_json 0 "$route" "the build with the $route toolchain failed"
+        record gpgomea-rd FAILED "build failed (the D1 probe runs will fail; see $GPG_LOG)"; return 1
+    fi
+    rd_json 1 "$route" ""
+    record gpgomea-rd OK "built with the $route toolchain (the probe compares its output with step 6b)"
+    return 0
+}
+
 # ---- 7. environment
 step_env() {
     if UV_BIN=$UV .venv/bin/python tools/server/envinfo.py "$SR/environment.json"; then
@@ -442,6 +513,7 @@ if [ -x .venv/bin/python ]; then
     step_datasets
     step_gpgomea
     step_gpgomea_evallimit
+    step_gpgomea_rdodiag
     step_env
 fi
 
@@ -450,7 +522,7 @@ echo "=== setup summary ($(date -u +%FT%TZ))"
 FAIL=0
 for i in "${!STEPS[@]}"; do
     printf '  %-9s %-7s %s\n' "${STEPS[$i]}" "${STATUS[$i]}" "${NOTES[$i]}"
-    case "${STEPS[$i]}:${STATUS[$i]}" in disk:*|gpgomea:*|gpgomea-el:*|*:OK) ;; *) FAIL=1 ;; esac
+    case "${STEPS[$i]}:${STATUS[$i]}" in disk:*|gpgomea:*|gpgomea-el:*|gpgomea-rd:*|*:OK) ;; *) FAIL=1 ;; esac
 done
 for s in uv python venv datasets env; do
     printf '%s\n' "${STEPS[@]}" | grep -qx "$s" || { printf '  %-9s %-7s %s\n' "$s" "NOT RUN" "(an earlier step failed)"; FAIL=1; }

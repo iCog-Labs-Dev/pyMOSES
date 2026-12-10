@@ -1,6 +1,6 @@
 {
   "name": "server-round20-smoke",
-  "description": "Smoke test of round 20 (a local rehearsal of the three plans in one plan): limited pytest, the mux11 repro run, the probe in miniature (configs/gomea/server-smoke20-1bp-probe: old split 1, 1,000 and 2,000 evaluations, GPG-CPU 5 s), the partners in miniature (smoke19-1bk: BASE-TLS and BASE-TLS-100K of round 16, old splits 1 and 2), then 1bp in miniature twice: the GP-GOMEA manifests only (configs/gomea/server-smoke20-1bp-gpg), then the full config (configs/gomea/server-smoke20-1bp, with the SB manifests). Old splits 1 and 2, a wall cap of 300 s. The smoke never uses splits 81-90. It uses its own state dir, so it never marks real steps done.",
+  "description": "Smoke test of round 20 (a local rehearsal of the three plans in one plan): limited pytest, the mux11 repro run, the probe in miniature (configs/gomea/server-smoke20-1bp-probe: old split 1, 1,000 and 2,000 evaluations, GPG-CPU 5 s) and its D1 check, the partners in miniature (smoke19-1bk: BASE-TLS and BASE-TLS-100K of round 16, old splits 1 and 2), then 1bp in miniature twice: the GP-GOMEA manifests only (configs/gomea/server-smoke20-1bp-gpg), then the full config (configs/gomea/server-smoke20-1bp, with the SB manifests). Old splits 1 and 2, a wall cap of 300 s. The smoke never uses splits 81-90. It uses its own state dir, so it never marks real steps done.",
   "state_dir": "server-run20-smoke",
   "steps": [
     {
@@ -32,8 +32,20 @@
       "per_run_mb": 2048,
       "manifest_per_run_mb": {
         "gp-CPU.json": 6144,
+        "gp-sb-diag.json": 8192,
         "gp-sb.json": 24576
       }
+    },
+    {
+      "id": "smoke20-rdodiag-check",
+      "type": "choice",
+      "argv": [
+        ".venv/bin/python",
+        "tools/server/rdodiag_compare.py",
+        "{results}/server-smoke20-1bp-probe/server-smoke20-1bp-probe-gp-sb-diag",
+        "{state}/smoke20-rdodiag-check.json"
+      ],
+      "record": "{state}/smoke20-rdodiag-check.json"
     },
     {
       "id": "smoke19-1bk",

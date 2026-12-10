@@ -31,7 +31,7 @@
       "moses_size": true,
       "argv": [
         "--functions",
-        "+_*_p/",
+        "+_*_aq",
         "--erc",
         "--popsize",
         "500",

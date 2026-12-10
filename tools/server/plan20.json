@@ -1,6 +1,6 @@
 {
   "name": "server-round20-2026-12",
-  "description": "SERVER-ROUND20-PREREGISTRATION.md, the first plan of three (the probe plan). Do not start it before the user approves the pre-registration. The first step is the probe (configs/gomea/phase1bp-probe): the GP-GOMEA pilot (Con and Yac, old split 1: GPG-20K, GPG-SIZE, GPG-100K, GPG-CPU; Tow, old split 1: GPG-CPU) and the SB memory probe (SB-LS on Tow and Air, split 81, 20,000 evaluations, 24,576 MB for each run, W 2). Then S0. Then the plan STOPS: it has no \"then\". The agent writes amendment A1 (the per-run limits, the workers and the wall caps of the SB manifests) from the bundle, and the user approves it. Then the user starts round20b by hand. Agent estimate: about 3 h.",
+  "description": "SERVER-ROUND20-PREREGISTRATION.md, the first plan of three (the probe plan). Do not start it before the user approves the pre-registration. The first step is the probe (configs/gomea/phase1bp-probe): the GP-GOMEA pilot (Con and Yac, old split 1: GPG-20K, GPG-SIZE, GPG-100K, GPG-CPU; Tow, old split 1: GPG-CPU), the D1 runs (SB-LS on the diagnostic build of setup.sh step 6c and on the build of step 6b, Con and Yac, old split 1) and the SB memory probe (SB-LS on Tow and Air, split 81, 20,000 evaluations, 24,576 MB for each run, W 2). Then the D1 check (tools/server/rdodiag_compare.py: the same program and evaluation count with both builds; a failure is flagged, not fatal). Then S0. Then the plan STOPS: it has no \"then\". The agent writes amendment A1 (the per-run limits, the workers and the wall caps of the SB manifests) from the bundle, and the user approves it. Then the user starts round20b by hand. Agent estimate: about 3 h.",
   "state_dir": "server-run20",
   "steps": [
     {
@@ -15,8 +15,20 @@
       "per_run_mb": 2048,
       "manifest_per_run_mb": {
         "gp-CPU.json": 6144,
+        "gp-sb-diag.json": 8192,
         "gp-sb.json": 24576
       }
+    },
+    {
+      "id": "rdodiag-check",
+      "type": "choice",
+      "argv": [
+        ".venv/bin/python",
+        "tools/server/rdodiag_compare.py",
+        "{results}/phase1bp-probe/phase1bp-probe-gp-sb-diag",
+        "{state}/rdodiag-check.json"
+      ],
+      "record": "{state}/rdodiag-check.json"
     },
     {
       "id": "S0",

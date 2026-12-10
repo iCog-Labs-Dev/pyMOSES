@@ -90,12 +90,13 @@ def _arms():
 
 
 def test_the_arms_of_the_preregistration():
-    """Both tools: the server build, +_*_p/ (decision 4), trainval with --validation (decision
-    3; the runner adds the flag), the target standardized, the progress check and the
-    MOSES-style size. GP-GOMEA: linear scaling, ERC, GOMEA, IMS 4_1, population 64 (decision 5).
-    SB: the paper's RDOxLS+LS with population 500, --maxsize 500 and --caching (decisions 2, 6)."""
+    """Both tools: the server build, trainval with --validation (decision 3; the runner adds the
+    flag), the target standardized, the progress check and the MOSES-style size. GP-GOMEA:
+    +_*_p/ (decision 4), linear scaling, ERC, GOMEA, IMS 4_1, population 64 (decision 5). SB: the
+    paper's RDOxLS+LS with +_*_aq (O1), population 500, --maxsize 500 and --caching (decisions 2,
+    6)."""
     seen = _arms()
-    assert sorted(seen) == sorted(design.ARMS)
+    assert sorted(seen) == sorted(a for a in design.ARMS if a != "SB-LS-DIAG")  # probe only
     for arm, uses in seen.items():
         for _, a in uses:
             assert a["binary"] == "../gomea-results/gpgomea-evallimit-build/gpgomea"
@@ -103,7 +104,8 @@ def test_the_arms_of_the_preregistration():
             assert a["train"] == "trainval"
             assert a["standardize_target"] is a["progress"] is a["moses_size"] is True
             argv = a["argv"]
-            assert argv[argv.index("--functions") + 1] == "+_*_p/"
+            assert argv[argv.index("--functions") + 1] == (
+                "+_*_p/" if arm.startswith("GPG") else "+_*_aq")  # O1: p/ has no Invert in SB
             assert "--validation" not in argv  # the runner adds it with the split's fraction
             assert "--time" not in argv  # GPG-CPU: in argv_by_dataset
             assert "--linearscaling" in argv
@@ -115,7 +117,7 @@ def test_the_arms_of_the_preregistration():
                 assert "--caching" in argv and "--gomea" not in argv
     first = {a: uses[0][1] for a, uses in seen.items()}
     ev = {a: first[a]["argv"][first[a]["argv"].index("--evaluations") + 1]
-          for a in design.ARMS if a != "GPG-CPU"}
+          for a in seen if a != "GPG-CPU"}
     assert ev == {"GPG-20K": "20000", "GPG-SIZE": "20000", "GPG-100K": "100000",
                   "SB-LS": "20000", "SB-LS-100K": "100000"}
     assert "--evaluations" not in first["GPG-CPU"]["argv"]
@@ -206,18 +208,28 @@ def test_the_sb_memory_classes():
 
 
 def test_the_probe_jobs(tmp_path):
-    """The probe: 11 runs. The SB memory probe (decision 2a): SB-LS on Tow and Air, split 81,
+    """The probe: 15 runs. The SB memory probe (decision 2a): SB-LS on Tow and Air, split 81,
     20,000 evaluations, 24,576 MB. The GP-GOMEA pilot: Con and Yac, old split 1, all 4 arms; Tow,
-    old split 1, GPG-CPU."""
+    old split 1, GPG-CPU. O2: SB-LS on the D1 build and on the build of step 6b, Con and Yac, old
+    split 1, the same argv and seed (the D1 check compares them)."""
     jobs = _jobs("phase1bp-probe", tmp_path)
     keys = {(j["task"], j["arm"], j["seed"]) for j in jobs}
-    assert len(jobs) == len(keys) == 11
-    sb = [j for j in jobs if j["arm"] == "SB-LS"]
-    assert {(j["task"], j["seed"]) for j in sb} == {("Tow", 81), ("Air", 81)}
+    assert len(jobs) == len(keys) == 15
+    sb = [j for j in jobs if j["arm"] == "SB-LS" and j["seed"] == 81]
+    assert {j["task"] for j in sb} == {"Tow", "Air"}
     for j in sb:
         assert j["mem_limit_mb"] == 24576
         assert j["argv"][j["argv"].index("--evaluations") + 1] == "20000"
-    gp = keys - {(j["task"], "SB-LS", 81) for j in sb}
+    diag = {(j["task"], j["arm"]): j for j in jobs if j["_manifest"] == "gp-sb-diag.json"}
+    assert set(diag) == {(d, a) for d in ("Con", "Yac") for a in ("SB-LS", "SB-LS-DIAG")}
+    for d in ("Con", "Yac"):
+        ref, dg = diag[(d, "SB-LS")], diag[(d, "SB-LS-DIAG")]
+        assert ref["seed"] == dg["seed"] == 1
+        assert dg["argv"][0].endswith("gpgomea-rdodiag-build/gpgomea")
+        assert ref["argv"][0].endswith("gpgomea-evallimit-build/gpgomea")
+        assert dg["argv"][11:] == ref["argv"][11:]  # the arm argv and --validation
+        assert dg["argv"][7:9] == ref["argv"][7:9] == ["--seed", "1"]
+    gp = {k for k in keys if k[1].startswith("GPG")}
     assert gp == ({(d, a, 1) for d in ("Con", "Yac") for a in design.GPG_ARMS}
                   | {("Tow", "GPG-CPU", 1)})
     for j in jobs:  # the same argv as the main runs
@@ -293,7 +305,10 @@ def test_the_probe_plan_stops():
     """Decision 2a: the probe is the first step, then S0, and the plan STOPS (no "then")."""
     p = load(SERVER / "plan20.json")
     assert p["state_dir"] == "server-run20" and "then" not in p
-    probe, s0 = p["steps"]
+    probe, check, s0 = p["steps"]
+    assert check == design.rdodiag_step("phase1bp-probe", "rdodiag-check")
+    assert check["argv"][2] == "{results}/phase1bp-probe/" + design.probe_manifest(
+        "gp-sb-diag.json")["name"]
     assert probe["id"] == "probe" and probe["phase"] == "phase1bp-probe"
     assert probe["requires"] == design.PROBE_REQUIRES and "config_dir" not in probe
     assert s0 == {"id": "S0", "type": "check", "pytest": {}, "repro": {}}
@@ -320,7 +335,9 @@ def test_round20b_runs_the_gpg_arms_then_chains_to_round20c():
 def test_the_smoke_plan():
     p = load(SERVER / "plan20-smoke.json")
     assert p["state_dir"] == "server-run20-smoke" and "then" not in p
-    s0, probe, partners_step, gpg_step, full = p["steps"]
+    s0, probe, check, partners_step, gpg_step, full = p["steps"]
+    assert check["type"] == "choice" and check["argv"][2].endswith(
+        design.probe_manifest("gp-sb-diag.json", True)["name"])
     for t in s0["pytest"]["args"]:
         assert (REPO / t).exists(), t
     assert "tests/gomea/test_round20_sb_manifests.py" in s0["pytest"]["args"]
@@ -431,7 +448,8 @@ def test_the_bundle_holds_the_progress_and_the_build_record(tmp_path, monkeypatc
         (d / f).write_text("x\n")
     sr = tmp_path / "server-run"
     sr.mkdir()
-    for f in ("gpgomea-evallimit-build.json", "gpgomea-evallimit-smoke.json"):
+    for f in ("gpgomea-evallimit-build.json", "gpgomea-evallimit-smoke.json",
+              "gpgomea-rdodiag-build.json"):
         (sr / f).write_text("{}\n")
     with tarfile.open(orchestrate.make_bundle(r)) as tf:
         names = tf.getnames()
@@ -439,6 +457,7 @@ def test_the_bundle_holds_the_progress_and_the_build_record(tmp_path, monkeypatc
     assert runs == {"summary.json", "progress.csv"}
     assert "gomea-results/server-run/gpgomea-evallimit-build.json" in names
     assert "gomea-results/server-run/gpgomea-evallimit-smoke.json" in names
+    assert "gomea-results/server-run/gpgomea-rdodiag-build.json" in names
 
 
 # ---- W, and the real orchestrator and phase_run.sh on the real config
@@ -589,3 +608,77 @@ def test_the_three_phase_steps_run_their_manifests_with_their_own_workers(tmp_pa
     assert reports[0]["partners"] is None  # the probe has no partner
     assert [t["arms"] for t in runs_[-4:]] == [["SB-LS"], ["SB-LS-100K"], design.SB_ARMS,
                                                design.SB_ARMS]
+
+
+# ---- O2: the diagnostic build D1 (setup.sh step 6c), its output line and the D1 check
+
+DIFF = REPO / "docs" / "gomea" / "round20" / "gpgomea-rdodiag.diff"
+COUNTERS = ["rdo_calls", "rdo_impossible", "rdo_no_branch", "lib_query_nonfinite",
+            "lib_search_inf", "const_inserts", "const_inserts_after_inf"]
+
+
+def test_setup_step_6c_checks_the_patch_and_is_not_fatal():
+    import hashlib
+    text = (SERVER / "setup.sh").read_text()
+    sha = hashlib.sha256(DIFF.read_bytes()).hexdigest()
+    assert f"GPG_RD_DIFF_SHA={sha}" in text
+    assert "GPG_RD_DIFF=docs/gomea/round20/gpgomea-rdodiag.diff" in text
+    assert "GPG_B4=$RES/gpgomea-rdodiag-build" in text
+    assert "\n    step_gpgomea_evallimit\n    step_gpgomea_rdodiag\n" in text
+    assert "gpgomea-rd:*|*:OK) ;;" in text  # not fatal
+    assert design.RDODIAG_BINARY == "../gomea-results/gpgomea-rdodiag-build/gpgomea"
+    assert subprocess.run(["bash", "-n", str(SERVER / "setup.sh")]).returncode == 0
+
+
+def test_the_d1_patch_only_counts():
+    """D1 adds counters and one stdout line. It removes no line of the authors' code, apart from
+    `if (!branch)`, which it puts in braces with a counter; it calls no random number and
+    changes no value."""
+    lines = DIFF.read_text().splitlines()
+    removed = [x[1:].strip() for x in lines if x.startswith("-") and not x.startswith("---")]
+    assert removed == ["if (!branch)"]
+    added = [x[1:].strip() for x in lines if x.startswith("+") and not x.startswith("+++")]
+    code = [x for x in added if x and not x.startswith(("//", "/*", "*", "#"))]
+    for x in code:
+        assert "rand" not in x, x
+        assert ("RDODiag::" in x or x.startswith(("inline std::atomic", "namespace RDODiag", "<<",
+                                                  "cout <<", "if (", "}", "if (!branch) {",
+                                                  "return o;"))), x
+    for c in COUNTERS:
+        assert sum(f"RDODiag::{c}++" in x for x in added) == 1, c
+        assert f'"\\t{c}=" << RDODiag::{c}' in DIFF.read_text() or (
+            f'"RDO diagnostics:\\t{c}=" << RDODiag::{c}' in DIFF.read_text()), c
+    assert "result.txt does not change" in DIFF.read_text()
+
+
+def test_the_runner_reads_the_d1_line():
+    out = ("Best solution found:\t(x0+x1)\nNumber of nodes:\t3\nTrain fit:\t1.0\nTest fit:\t2.0\n"
+           "Evaluations:\t1001\n")
+    assert "rdo_diag" not in gpg.parse_stdout(out)
+    line = "RDO diagnostics:\t" + "\t".join(f"{c}={i}" for i, c in enumerate(COUNTERS)) + "\n"
+    assert gpg.parse_stdout(out + line)["rdo_diag"] == {c: i for i, c in enumerate(COUNTERS)}
+
+
+def _diag_runs(root: Path, prog_diag="(x0+x1)", diag=True):
+    for task in ("Con", "Yac"):
+        for arm, prog in (("SB-LS", "(x0+x1)"), ("SB-LS-DIAG", prog_diag)):
+            d = root / "runs" / f"{task}__{arm}__s1"
+            d.mkdir(parents=True)
+            s = {"task": task, "arm": arm, "seed": 1, "status": "ok", "final_program": prog,
+                 "actual_evals": 20000, "evaluations": 20001.0, "final_program_nodes": 3.0}
+            if arm == "SB-LS-DIAG" and diag:
+                s["rdo_diag"] = {c: 1 for c in COUNTERS}
+            (d / "summary.json").write_text(json.dumps(s))
+    return root
+
+
+@pytest.mark.parametrize("kw, ok", [({}, True), ({"prog_diag": "(x0*x1)"}, False),
+                                    ({"diag": False}, False)])
+def test_the_d1_check(tmp_path, kw, ok):
+    import rdodiag_compare
+    res = _diag_runs(tmp_path / "r", **kw)
+    out = tmp_path / "state" / "rdodiag-check.json"
+    assert rdodiag_compare.main([str(res), str(out)]) == (0 if ok else 1)
+    rec = load(out)
+    assert rec["ok"] is ok and [t["task"] for t in rec["tasks"]] == ["Con", "Yac"]
+    assert rdodiag_compare.main([str(tmp_path / "empty"), str(out)]) == 1  # no run: no pass

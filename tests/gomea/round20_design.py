@@ -9,15 +9,16 @@ limit of Phase 1bn, amendment A1; built on the server by setup.sh step 6b):
   population 64 (the user's decision 5).
 * SB (SB-LS, SB-LS-100K): tree GP with RDO, linear scaling in the error and within library search
   (the RDOxLS+LS setting of Virgolin et al., GECCO 2019, Table 1), population 500 and
-  ``--maxsize 500`` (decision 6), with ``--caching`` (decision 2).
+  ``--maxsize 500`` (decision 6), with ``--caching`` (decision 2), and the functions ``+_*_aq``
+  (O1, the user's decision of 2026-12-10: ``p/`` has no inverse in the SB code).
 
-Both tools: the functions ``+_*_p/`` (decision 4), the training rows train + validation with
+GP-GOMEA has the functions ``+_*_p/`` (decision 4). Both tools: the training rows train + validation with
 ``--validation`` (``"train": "trainval"``, decision 3, as phase 1bn), the target standardized as
 the MOSES arm does it. Each run pairs with the round 16 BASE-TLS run of the same dataset and
 split (the 100,000 arms with BASE-TLS-100K).
 
-**Three plans.** round20: the probe step (the SB memory probe and the GP-GOMEA pilot), then S0;
-the plan STOPS (decision 2a). round20b (started by hand after the user approves the amendment):
+**Three plans.** round20: the probe step (the SB memory probe, the GP-GOMEA pilot and the D1 runs
+of O2), the D1 check, then S0; the plan STOPS (decision 2a). round20b (started by hand after the user approves the amendment):
 a limited S0, then 1bp with the GP-GOMEA manifests only (``configs/gomea/phase1bp-gpg``); it
 chains to round20c: 1bp with the full config, so the SB manifests run after the GP-GOMEA arms,
 each SB memory class with its own W (decisions 2b and 2c).
@@ -32,7 +33,10 @@ SMOKE_SPLITS = [1, 2]  # old splits: the smoke never uses splits 81-90
 
 BINARY = "../gomea-results/gpgomea-evallimit-build/gpgomea"  # setup.sh step 6b
 DATASETS_DIR = "../gomea-results/phase1f/datasets"
-FUNCTIONS = "+_*_p/"  # decision 4, both tools
+FUNCTIONS = "+_*_p/"  # decision 4: GP-GOMEA
+SB_FUNCTIONS = "+_*_aq"  # O1 (the user, 2026-12-10): p/ has no Invert in the SB code
+# O2 (the user, 2026-12-10): the diagnostic build D1 (setup.sh step 6c), for the probe only
+RDODIAG_BINARY = "../gomea-results/gpgomea-rdodiag-build/gpgomea"
 ARM_KEYS = {"train": "trainval", "standardize_target": True, "progress": True,
             "moses_size": True}  # decision 3 (trainval and --validation), decision 9 (size)
 
@@ -50,7 +54,7 @@ BASE_TLS_MEDIAN_CPU_S = {"Air": 560, "Con": 425, "Dow": 366, "EnC": 320, "EnH": 
 SIZE_HEIGHT = {"Air": 5, "Con": 5, "Dow": 5, "EnC": 5, "EnH": 5, "Tow": 6, "Yac": 4}  # decision 7
 
 # ---- SB (the RDOxLS+LS setting of the paper, Table 1, with the user's decisions)
-SB_ARGV = ["--functions", FUNCTIONS, "--erc", "--popsize", "500", "--initmaxtreeheight", "6",
+SB_ARGV = ["--functions", SB_FUNCTIONS, "--erc", "--popsize", "500", "--initmaxtreeheight", "6",
            "--maxtreeheight", "12", "--maxsize", "500", "--tournament", "4", "--elitism", "1",
            "--subcross", "0", "--submut", "0", "--sbrdo", "1.0", "--unifdepthvar",
            "--sblibtype", "p_12_9999_l_n", "--linearscaling", "--caching"]
@@ -63,7 +67,10 @@ ARMS = {  # arm: (argv, argv_by_dataset or None)
     "GPG-CPU": (COMMON + H4, {d: ["--time", str(t)] for d, t in BASE_TLS_MEDIAN_CPU_S.items()}),
     "SB-LS": (SB_ARGV + ["--evaluations", "20000", "--generations", "-1"], None),
     "SB-LS-100K": (SB_ARGV + ["--evaluations", "100000", "--generations", "-1"], None),
+    # the probe only: SB-LS on the D1 build (the same argv; another binary)
+    "SB-LS-DIAG": (SB_ARGV + ["--evaluations", "20000", "--generations", "-1"], None),
 }
+BINARY_OF = {"SB-LS-DIAG": RDODIAG_BINARY}  # every other arm: BINARY
 GPG_ARMS = ["GPG-20K", "GPG-SIZE", "GPG-100K", "GPG-CPU"]
 SB_ARMS = ["SB-LS", "SB-LS-100K"]
 PARTNERS = {"GPG-20K": "BASE-TLS", "GPG-SIZE": "BASE-TLS", "GPG-CPU": "BASE-TLS",
@@ -89,20 +96,23 @@ GPG_MANIFESTS = ["gp.json", "gp-100K.json", "gp-CPU.json"]  # configs/gomea/phas
 SB_MANIFESTS = [m for m in MANIFESTS if m not in GPG_MANIFESTS]
 
 # ---- the probe (round20, the first step): the SB memory probe (decision 2a: Tow and Air,
-# 20,000 evaluations, split 81, 24,576 MB) and the GP-GOMEA pilot of the draft (Con and Yac,
-# old split 1, all 4 arms; Tow, old split 1, GPG-CPU).
+# 20,000 evaluations, split 81, 24,576 MB), the GP-GOMEA pilot of the draft (Con and Yac,
+# old split 1, all 4 arms; Tow, old split 1, GPG-CPU), and O2: SB-LS on the D1 build and on the
+# build of step 6b (the same seed), Con and Yac, old split 1, for the counters and the check
+# that D1 does not change the search (tools/server/rdodiag_compare.py).
 PROBE_SB_MB = 24576
 PROBE = {  # file: (datasets, arms, splits, MB, wall cap s)
     "gp.json": (["Con", "Yac"], ["GPG-20K", "GPG-SIZE"], [1], 2048, 3600),
     "gp-100K.json": (["Con", "Yac"], ["GPG-100K"], [1], 2048, 3600),
     "gp-CPU.json": (["Tow", "Con", "Yac"], ["GPG-CPU"], [1], 6144, 7200),
+    "gp-sb-diag.json": (["Con", "Yac"], ["SB-LS", "SB-LS-DIAG"], [1], 8192, 36000),
     "gp-sb.json": (["Tow", "Air"], ["SB-LS"], [81], PROBE_SB_MB, 36000),
 }
 
 # ---- the smoke: old splits 1 and 2, 1,000 and 2,000 evaluations (the budgets of smoke19-1bk),
 # 5 s for GPG-CPU, a wall cap of 300 s. The probe smoke: split 1 only.
 SMOKE_EVALS = {"GPG-20K": 1000, "GPG-SIZE": 1000, "GPG-100K": 2000, "SB-LS": 1000,
-               "SB-LS-100K": 2000}
+               "SB-LS-100K": 2000, "SB-LS-DIAG": 1000}
 SMOKE_TIME_S = 5
 SMOKE_WALL_CAP_S = 300
 
@@ -195,7 +205,7 @@ def _arm(a: str, datasets: list[str], smoke: bool) -> dict:
         argv[argv.index("--evaluations") + 1] = str(SMOKE_EVALS[a])
     if smoke and a == "GPG-CPU":
         by_ds = {d: ["--time", str(SMOKE_TIME_S)] for d in by_ds}
-    arm = {"binary": BINARY, **ARM_KEYS, "argv": argv}
+    arm = {"binary": BINARY_OF.get(a, BINARY), **ARM_KEYS, "argv": argv}
     if by_ds is not None:  # only the datasets of the manifest
         arm["argv_by_dataset"] = {d: v for d, v in by_ds.items() if d in datasets}
     return arm
@@ -258,3 +268,11 @@ def _non_default_mb(items) -> dict:
 PROBE_MANIFEST_MB = _non_default_mb((n, v[3]) for n, v in PROBE.items())
 GPG_MANIFEST_MB = _non_default_mb((n, MANIFESTS[n][2]) for n in GPG_MANIFESTS)
 FULL_MANIFEST_MB = _non_default_mb((n, v[2]) for n, v in MANIFESTS.items())
+
+# the D1 check of the probe (a choice step of round20, after the probe; tools/server/rdodiag_compare.py)
+def rdodiag_step(phase: str, sid: str) -> dict:
+    record = f"{{state}}/{sid}.json"
+    return {"id": sid, "type": "choice",
+            "argv": [".venv/bin/python", "tools/server/rdodiag_compare.py",
+                     f"{{results}}/{phase}/{phase}-gp-sb-diag", record],
+            "record": record}

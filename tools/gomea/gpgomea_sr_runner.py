@@ -85,6 +85,11 @@ without these keys gives the command line, the files and the summary of before.
   `a-b` is `+(a *(-1 b))` (MOSES has no minus). `p/` and `aq` count as one binary node (MOSES
   has `/`, and no analytic quotient). It is an approximation: MOSES reduces more than this. A
   program that does not parse gives `moses_style_nodes` None and `moses_style_error`.
+* The stdout line `RDO diagnostics:` (server round 20, the diagnostic build D1 of setup.sh step
+  6c, `docs/gomea/round20/gpgomea-rdodiag.diff`) gives the summary key `rdo_diag`, an object of
+  the integer counters of the line (`rdo_calls`, `rdo_impossible`, `rdo_no_branch`,
+  `lib_query_nonfinite`, `lib_search_inf`, `const_inserts`, `const_inserts_after_inf`). Without
+  the line the summary has no such key.
 """
 
 from __future__ import annotations
@@ -125,6 +130,10 @@ def parse_stdout(text: str) -> dict:
         out[key] = float(m.group(1)) if m else None
     prog = re.search(r"^Best solution found:\s*(.*)$", text, re.M)
     out["final_program"] = prog.group(1).strip() if prog else None
+    diag = re.search(r"^RDO diagnostics:\t(.*)$", text, re.M)
+    if diag:  # server round 20: the diagnostic build D1 only (no key without the line)
+        out["rdo_diag"] = {k: int(v) for k, v in
+                           (kv.split("=", 1) for kv in diag.group(1).strip().split("\t"))}
     return out
 
 

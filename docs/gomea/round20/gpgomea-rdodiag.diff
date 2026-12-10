@@ -1,0 +1,134 @@
+diff --git i/src/Include/GPGOMEA/Utils/RDODiag.h w/src/Include/GPGOMEA/Utils/RDODiag.h
+new file mode 100644
+index 0000000..578a659
+--- /dev/null
++++ w/src/Include/GPGOMEA/Utils/RDODiag.h
+@@ -0,0 +1,21 @@
++/*
++ * pyMoses server round 20, diagnostic build D1 (not part of the authors' code).
++ * Counters of the RDO path. They only count: no random number, no change of a value,
++ * no change of the search. IMSHandler::Terminate prints them in one stdout line.
++ */
++#ifndef RDODIAG_H
++#define RDODIAG_H
++
++#include <atomic>
++
++namespace RDODiag {
++    inline std::atomic<unsigned long long> rdo_calls{0};               // SubtreeRDO calls
++    inline std::atomic<unsigned long long> rdo_impossible{0};          // desired output impossible: no change
++    inline std::atomic<unsigned long long> rdo_no_branch{0};           // no subtree and no constant: no change
++    inline std::atomic<unsigned long long> lib_query_nonfinite{0};     // linear library match: query mean NaN or inf
++    inline std::atomic<unsigned long long> lib_search_inf{0};          // library search returned distance inf
++    inline std::atomic<unsigned long long> const_inserts{0};           // RDO inserted a constant
++    inline std::atomic<unsigned long long> const_inserts_after_inf{0}; // ... after a library search with distance inf
++}
++
++#endif
+diff --git i/src/RunHandling/IMSHandler.cpp w/src/RunHandling/IMSHandler.cpp
+index 81b8f68..3259fb5 100644
+--- i/src/RunHandling/IMSHandler.cpp
++++ w/src/RunHandling/IMSHandler.cpp
+@@ -12,6 +12,7 @@
+  */
+ 
+ #include "GPGOMEA/RunHandling/IMSHandler.h"
++#include "GPGOMEA/Utils/RDODiag.h"
+ 
+ using namespace std;
+ 
+@@ -292,6 +293,15 @@ void IMSHandler::Terminate() {
+     cout << out;
+     msg += out;
+ 
++    // pyMoses round 20, diagnostic build D1: stdout only (result.txt does not change)
++    cout << "RDO diagnostics:\trdo_calls=" << RDODiag::rdo_calls
++         << "\trdo_impossible=" << RDODiag::rdo_impossible
++         << "\trdo_no_branch=" << RDODiag::rdo_no_branch
++         << "\tlib_query_nonfinite=" << RDODiag::lib_query_nonfinite
++         << "\tlib_search_inf=" << RDODiag::lib_search_inf
++         << "\tconst_inserts=" << RDODiag::const_inserts
++         << "\tconst_inserts_after_inf=" << RDODiag::const_inserts_after_inf << endl;
++
+     if (!st->config->running_from_python)
+         Logger::GetInstance()->Log(msg, "result.txt");
+ }
+diff --git i/src/Semantics/SemanticLibrary.cpp w/src/Semantics/SemanticLibrary.cpp
+index b814725..5e12240 100644
+--- i/src/Semantics/SemanticLibrary.cpp
++++ w/src/Semantics/SemanticLibrary.cpp
+@@ -12,6 +12,7 @@
+  */
+ 
+ #include "GPGOMEA/Semantics/SemanticLibrary.h"
++#include "GPGOMEA/Utils/RDODiag.h"
+ 
+ using namespace std;
+ using namespace arma;
+@@ -264,6 +265,8 @@ std::pair< Node *, double_t> SemanticLibrary::GetClosestSubtree(const std::vecto
+             }
+ 
+             mean_query = arma::mean(query_vec);
++            if (!std::isfinite(mean_query))
++                RDODiag::lib_query_nonfinite++;
+             variation_components_query = query_vec - mean_query;
+ 
+             for (size_t h = 0; h < max_height; h++) {
+diff --git i/src/Variation/SubtreeVariator.cpp w/src/Variation/SubtreeVariator.cpp
+index e7f81c5..e783f7b 100644
+--- i/src/Variation/SubtreeVariator.cpp
++++ w/src/Variation/SubtreeVariator.cpp
+@@ -12,6 +12,7 @@
+  */
+ 
+ #include "GPGOMEA/Variation/SubtreeVariator.h"
++#include "GPGOMEA/Utils/RDODiag.h"
+ 
+ using namespace std;
+ using namespace arma;
+@@ -192,6 +193,7 @@ void SubtreeVariator::RandomCoefficientMutation(std::vector<Node*> coeffs, doubl
+ Node* SubtreeVariator::SubtreeRDO(const Node& p, int max_height, const arma::mat & X, const arma::vec & Y, SemanticLibrary & semlib, bool unif_depth_var, bool use_caching, bool is_linear_scaling_enabled) {
+ 
+     Node * o = p.CloneSubtree();
++    RDODiag::rdo_calls++;
+ 
+     Node * chosen_o;
+     vector<Node*> nodes_o = o->GetSubtreeNodes(true);
+@@ -205,6 +207,7 @@ Node* SubtreeVariator::SubtreeRDO(const Node& p, int max_height, const arma::mat
+ 
+     vector<vec> desired_output = SemanticBackpropagator::ComputeSemanticBackpropagation(X, Y, chosen_o, use_caching, is_linear_scaling_enabled);
+     if (desired_output.size() == 1) { // impossibility
++        RDODiag::rdo_impossible++;
+         return o;
+     }
+ 
+@@ -212,8 +215,10 @@ Node* SubtreeVariator::SubtreeRDO(const Node& p, int max_height, const arma::mat
+     size_t max_h = max_height - current_depth;
+ 
+     Node * branch = FindSubtreeForSemanticBackpropagationReplacement(desired_output, semlib, max_h);
+-    if (!branch)
++    if (!branch) {
++        RDODiag::rdo_no_branch++;
+         return o;
++    }
+ 
+     // perform swap
+     Node * parent_o = chosen_o->parent;
+@@ -343,11 +348,17 @@ Node * SubtreeVariator::FindSubtreeForSemanticBackpropagationReplacement(std::ve
+     }
+     Node * result;
+ 
++    if (isinf(best_n_dist.second))
++        RDODiag::lib_search_inf++;
++
+     if (isinf(const_cdist.second) && isinf(best_n_dist.second)) {
+         return NULL;
+     }
+ 
+     if (const_cdist.second < best_n_dist.second) {
++        RDODiag::const_inserts++;
++        if (isinf(best_n_dist.second))
++            RDODiag::const_inserts_after_inf++;
+ 
+         result = new Node(new OpRegrConstant(const_cdist.first));
+ 

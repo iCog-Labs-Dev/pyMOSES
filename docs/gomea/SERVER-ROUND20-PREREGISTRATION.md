@@ -1,7 +1,7 @@
 # Server round 20: pre-registration (2026-12-10)
 
-**Status: DRAFT with the user's decisions of 2026-12-10. NOT APPROVED for the run.** Do not start
-the round before the user decides the blocker O1 ("Open items") and approves this text. The
+**Status: DRAFT with the user's decisions of 2026-12-10 (decisions 1 to 11, and O1 and O2). NOT
+APPROVED for the run.** Do not start the round before the user approves this text. The
 round has two tools of the authors' C++ code base: GP-GOMEA (the draft of clone `pyMoses-gpg`)
 and SB, semantic backpropagation with RDO (the draft of clone `pyMoses-sb`,
 `SB-COMPARISON-PREREGISTRATION.md`, now merged here). Built on branch `build/round20-gpgomea`
@@ -37,12 +37,17 @@ GECCO 2019) on paired data.
     against their BASE-TLS partners; Holm over the family); M = GPG-SIZE and GPG-CPU; S =
     secondary. Verdict rule as round 19.
 
-## Open items for the user
+## Items O1 and O2 (closed by the user on 2026-12-10)
 
-| # | Item | Status | Agent proposal |
+The user's answer (2026-12-10, relayed by the coordinator): "go with your recommendations for O1
+and O2". So: **O1 (a): SB uses `+_*_aq`; GP-GOMEA keeps `+_*_p/`. O2 (a): build D1** (the
+diagnostic build of the RDO path, setup.sh step 6c, not fatal), with its D1 runs in the round20
+probe step and a server check that D1 does not change the search.
+
+| # | Item | Status | Decision |
 |---|---|---|---|
-| **O1** | **SB cannot use `p/` (BLOCKER).** Decision 4 gives SB `+_*_p/`. In the source, the protected division `p/` (`OpNewProtectedDivision.h`) has no `Invert`. The base `Operator::Invert` throws `NotImplementedException` (`src/Operators/Operator.cpp:45-47`). Semantic backpropagation calls `parent->op->InvertAndPostproc` for each ancestor of the chosen node (`src/Genotype/Node.cpp:341`), and no code catches the exception (the only `catch` is in `src/Utils/KDTree.cpp:100`). So an SB run stops with an uncaught exception at the first RDO step whose node has a `p/` ancestor. With `--sbrdo 1.0` and random trees, the agent expects every SB run to fail in its first generation. This is from reading only; the agent did not run it (no SB runs on the local machine). `aq`, `+`, `-` and `*` have `Invert`. | The configs follow decision 4 (`+_*_p/`) until the user decides. | SB uses `+_*_aq` (the user's set with AQ in place of `p/`; AQ is a / sqrt(1 + b²)). GP-GOMEA keeps `+_*_p/`. Alternatives: the paper's `+_-_*_aq`; or a new `Invert` for `p/` in the authors' code (not proposed: it changes the tool). |
-| O2 | **Count the RDO constant inserts (the NaN gap, decision 2a).** The binary and its logs do not show it (below, "Known risk: NaN in the library match"). | Not in the probe. | Diagnostic build D1 (below). The user chooses D1 or "no count". |
+| **O1** | **SB cannot use `p/`.** Decision 4 gives SB `+_*_p/`. In the source, the protected division `p/` (`OpNewProtectedDivision.h`) has no `Invert`. The base `Operator::Invert` throws `NotImplementedException` (`src/Operators/Operator.cpp:45-47`). Semantic backpropagation calls `parent->op->InvertAndPostproc` for each ancestor of the chosen node (`src/Genotype/Node.cpp:341`), and no code catches the exception (the only `catch` is in `src/Utils/KDTree.cpp:100`). So an SB run stops with an uncaught exception at the first RDO step whose node has a `p/` ancestor. With `--sbrdo 1.0` and random trees, the agent expects every SB run to fail in its first generation. This is from reading only; the agent did not run it (no SB runs on the local machine). `aq`, `+`, `-` and `*` have `Invert`. | Closed (the user, 2026-12-10). | **SB uses `+_*_aq`** (the user's set with AQ in place of `p/`; AQ is a / sqrt(1 + b²)). **GP-GOMEA keeps `+_*_p/`.** So the function sets of the two tools differ in the division (see "Differences", item 4, and "Findings plan"). |
+| O2 | **Count the RDO constant inserts (the NaN gap, decision 2a).** The stock binary and its logs do not show it (below, "Known risk: NaN in the library match"). | Closed (the user, 2026-12-10). | **Diagnostic build D1** (setup.sh step 6c; below), 4 more probe runs and the D1 check. |
 
 ## Origin of the items
 
@@ -58,7 +63,8 @@ GECCO 2019) on paired data.
 | The exact evaluation limit of the C++ binary | Phase 1bn, amendment A1 (agent; approved by the user on 2026-12-01) |
 | The memory classes of the SB manifests, the probe layout, the three plans | Agent-written, from user decision 2 |
 | The SB secondary contrasts and the SB budget interaction in S | Agent proposal (the user named S as "secondary" only) |
-| Blocker O1 and option D1 | Agent (from reading the source, 2026-12-10) |
+| The findings O1 and O2, and the design of D1 | Agent (from reading the source, 2026-12-10) |
+| O1: SB with `+_*_aq`, GP-GOMEA with `+_*_p/`; O2: build D1, its probe runs and the check that it does not change the search | The user (2026-12-10, "go with your recommendations for O1 and O2"; the check: the user through the coordinator) |
 | The Dow rule, the estimate, the gate | Agent-written, as in rounds 17 to 19 |
 
 ## Why
@@ -147,10 +153,10 @@ before the arm argv, the flags of the data set after it, and `--validation f` at
 | **GPG-100K** | `--evaluations 100000` | 4 | 6 (no Dow) | 60 | BASE-TLS-100K |
 | **GPG-CPU** | `--time T` per data set (below) | 4 | 7 | 70 | BASE-TLS |
 
-**SB** (the paper's Table 1 with RDOxLS+LS, and decisions 2, 4 and 6):
+**SB** (the paper's Table 1 with RDOxLS+LS, and decisions 2 and 6, and O1):
 
 ```
---functions +_*_p/ --erc --popsize 500 --initmaxtreeheight 6 --maxtreeheight 12 --maxsize 500
+--functions +_*_aq --erc --popsize 500 --initmaxtreeheight 6 --maxtreeheight 12 --maxsize 500
 --tournament 4 --elitism 1 --subcross 0 --submut 0 --sbrdo 1.0 --unifdepthvar
 --sblibtype p_12_9999_l_n --linearscaling --caching --evaluations N --generations -1
 ```
@@ -162,7 +168,8 @@ before the arm argv, the flags of the data set after it, and `--validation f` at
 
 * The library is population-based, height ≤ 12, size ≤ 9,999 (the authors' example file; the
   paper gives no cap). `--maxsize 500` is the paper's limit, not a BASE-TLS-like limit.
-* **Blocker O1:** with `+_*_p/` the agent expects every SB run to fail (see "Open items").
+* **The functions (O1):** `+_*_aq`, not the `+_*_p/` of decision 4, because `p/` has no inverse
+  in the SB code. The paper used `+_-_*_aq`; this set has no minus, as GP-GOMEA and pyMoses.
 
 **GPG-SIZE heights (decision 7).** BASE-TLS median size at 20,000 (the node count plus
 `n_terms`, round 16, splits 81–90): Air 71.5, Con 65, EnC 64, EnH 66, Tow 153, Yac 39.5, Dow
@@ -178,18 +185,27 @@ The report gives `cpu_s`, so a mismatch shows.
 
 ## The probe (the first step of round 20; decision 2a)
 
-The plan `round20` runs the probe step, then S0, and then it **stops**. The probe step is phase
-`phase1bp-probe` (`configs/gomea/phase1bp-probe/`): 11 runs, the argv and keys of the main arms.
+The plan `round20` runs the probe step, then the D1 check (a choice step), then S0, and then it
+**stops**. The probe step is phase `phase1bp-probe` (`configs/gomea/phase1bp-probe/`): 15 runs,
+the argv and keys of the main arms. `phase_run.sh` runs the manifests in this order.
 
 | Manifest | Runs | Limit MB (W) | Purpose |
 |---|---|---|---|
 | `gp.json` | GPG-20K, GPG-SIZE on Con and Yac, old split 1 | 2,048 (11) | GP-GOMEA pilot |
 | `gp-100K.json` | GPG-100K on Con and Yac, old split 1 | 2,048 (11) | GP-GOMEA pilot |
 | `gp-CPU.json` | GPG-CPU on Tow, Con and Yac, old split 1 (full T) | 6,144 (9) | GP-GOMEA pilot |
+| `gp-sb-diag.json` | SB-LS (the build of step 6b) and SB-LS-DIAG (the D1 build of step 6c) on Con and Yac, old split 1, 20,000 evaluations; the same argv and seed | 8,192 (7) | O2: the counters, and the check that D1 does not change the search |
 | `gp-sb.json` | SB-LS on Tow and Air, split 81, 20,000 evaluations | 24,576 (2) | SB memory probe |
 
 The GP-GOMEA pilot keeps the old split 1 of the draft. The SB probe uses split 81 (decision 2a);
 phase 1bp runs these two runs again in its own directory. Nobody reads an NMSE for the gate.
+
+**The D1 check** (step `rdodiag-check` of `round20`, `tools/server/rdodiag_compare.py`): for Con
+and Yac, the SB-LS run and the SB-LS-DIAG run must both be ok and have the same final program,
+the same search evaluation count (`actual_evals`), the same stdout count (`evaluations`) and the
+same node count; the D1 run must have the counters (`rdo_diag`). The record is
+`server-run20/rdodiag-check.json`. A failure marks the step "failed"; the plan goes on. If
+step 6c failed, the 2 D1 runs fail and the check fails; the rest of the probe does not change.
 
 **Gate (the agent reads the bundle of `round20`):**
 
@@ -204,8 +220,11 @@ phase 1bp runs these two runs again in its own directory. Nobody reads an NMSE f
 7. GPG-SIZE on Con: the size is between 0.67 and 1.5 times the BASE-TLS median (65). If not, the
    agent proposes another height in the amendment.
 8. `--validation` is on in every run (`val_nmse` is set in the summary).
-9. The NaN gap: not measured by the current binary (O2). With D1, the share of RDO steps that
-   insert the constant after an all-NaN library search.
+9. The D1 check passes (same program and evaluation counts with both builds).
+10. The NaN gap (O2), from `rdo_diag` of the 2 D1 runs: the share of RDO steps with a non-finite
+    query mean (`lib_query_nonfinite / rdo_calls`) and the share that insert the constant after a
+    library search with distance infinity (`const_inserts_after_inf / rdo_calls`). A measurement,
+    not a pass or fail. It shows how often the gap acts on Con and Yac.
 
 **Amendment A1 (after the probe; the user approves it before `round20b` starts).** The agent
 writes the probe results and these values. The configs and plans change in one commit; then the
@@ -242,14 +261,31 @@ agent reports it and proposes W 1 with a higher limit, or a smaller arm set.
 * **Effect:** when NaN rows are frequent, RDO inserts constants in place of library trees. This
   is the authors' code as published, so it is part of the tool, not of our set-up. But it can
   make SB-LS weaker than the paper's numbers suggest.
-* **Count:** the binary prints nothing per RDO step, so the logs cannot count it.
-* **D1, the cheapest count (proposal; the user decides):** a diagnostic patch of about 15 lines
-  on top of the exact-limit patch: three counters (RDO steps; library searches that return
-  distance infinity; constant inserts), printed in one stdout line at the end. A second build
-  (`setup.sh` step 6c, `gomea-results/gpgomea-rdodiag-build/`), used only for 2 more probe runs
-  (SB-LS on Con and Yac, old split 1, 20,000 evaluations; less than 10 min). The main runs keep
-  the build of step 6b. Cost: about 2 h of agent work with tests. Without D1, the report says
-  that the count is not known.
+* **Count:** the stock binary prints nothing per RDO step, so its logs cannot count it.
+* **D1 (O2, the user's decision of 2026-12-10).** `docs/gomea/round20/gpgomea-rdodiag.diff`
+  (SHA-256 `1afae6a0…bd3c23`), applied after the exact-limit patch. It adds the header
+  `src/Include/GPGOMEA/Utils/RDODiag.h` with 7 atomic counters and increments them; it calls no
+  random number and changes no value. `IMSHandler::Terminate` prints them in one stdout line
+  after `Evaluations:` (not in `result.txt`):
+
+  `RDO diagnostics:	rdo_calls=…	rdo_impossible=…	rdo_no_branch=…	lib_query_nonfinite=…	lib_search_inf=…	const_inserts=…	const_inserts_after_inf=…`
+
+  | Counter | Where | Counts |
+  |---|---|---|
+  | `rdo_calls` | `SubtreeRDO` | RDO steps (one per offspring) |
+  | `rdo_impossible` | `SubtreeRDO` | the desired output is impossible (an inverse gave inf): no change of the tree |
+  | `rdo_no_branch` | `SubtreeRDO` | no subtree and no constant: no change of the tree |
+  | `lib_query_nonfinite` | `SemanticLibrary::GetClosestSubtree` | linear library match: the mean of the query is NaN or inf (the NaN gap) |
+  | `lib_search_inf` | `FindSubtreeForSemanticBackpropagationReplacement` | the library search gave distance infinity (or did not run, at a depth near the height limit) |
+  | `const_inserts` | same | RDO inserted a constant |
+  | `const_inserts_after_inf` | same | ... after a library search with distance infinity |
+
+  `gpgomea_sr_runner.py` puts the line into the summary key `rdo_diag`. `setup.sh` step 6c
+  checks the SHA-256 of both patches and builds D1 into `gomea-results/gpgomea-rdodiag-build/`
+  (record `server-run/gpgomea-rdodiag-build.json`, in the bundle); it is not fatal. Only the
+  2 SB-LS-DIAG runs of the probe use D1; every other run uses the build of step 6b. The agent
+  compiled the patched source on the local machine (nice 19, 4 GB cap, rc 0) and did not run
+  it.
 
 ## Differences that remain (every one known to the agent)
 
@@ -267,7 +303,9 @@ agent reports it and proposes W 1 with a higher limit, or a smaller arm set.
    them; SB has one elitist and picks nothing.
 4. **Functions.** pyMoses has + × ÷ after `-n sin -n exp -n log`; a division by zero makes a
    candidate invalid; it has no minus. `p/` is protected (x / (1e-6 + |y|) with the sign of y).
-   The SB paper used `+ − × AQ`; decision 4 gives `+_*_p/` (see O1).
+   GP-GOMEA has `+_*_p/` (decision 4). SB has `+_*_aq` (O1: `p/` has no inverse in the SB
+   code); AQ is a / sqrt(1 + b²), smooth and bounded, not a protected division. The SB paper
+   used `+ − × AQ`. So the SB arms differ from the GP-GOMEA arms in the division too.
 5. **Constants.** The C++ ERCs are drawn from ±5 · max |x| over the features (the paper says
    U[min, max]: a mismatch between paper and code). GOMEA only copies them; SB makes new ones in
    RDO (constant inserts and the a, b of the library match). pyMoses constants are contin knobs,
@@ -342,6 +380,7 @@ W = min(11, floor((65,536 − 6,553) / per-run MB)) (`resources.py`, round 19 `e
 | Plan / manifest | Runs | Limit MB | W | CPU-h | Wall |
 |---|---|---|---|---|---|
 | `round20`: probe, GP-GOMEA part | 9 | 2,048 / 6,144 | 11 / 9 | 0.8 | 0.6 h (Tow GPG-CPU 1,896 s) |
+| `round20`: probe, D1 runs | 4 | 8,192 | 7 | 0.2 | 0.1 h |
 | `round20`: probe, SB part | 2 | 24,576 | 2 | 0.3–0.8 | 0.3–0.7 h (Tow) |
 | `round20`: S0 | – | – | – | – | 1.3 h |
 | `round20b`: limited S0 | – | – | – | – | a few minutes |
@@ -351,7 +390,7 @@ W = min(11, floor((65,536 − 6,553) / per-run MB)) (`resources.py`, round 19 `e
 | `round20c`: `gp-sb2-small-100K.json` | 40 | 8,192 | 7 | 9–20 | 1.5–3 h |
 | `round20c`: `gp-sb3-Air.json` | 20 | 16,384 | 3 | 5–11 | 2–4.5 h |
 | `round20c`: `gp-sb4-Tow.json` | 20 | 24,576 | 2 | 22–111 | 11–55 h |
-| **Total** | 411 | | | **about 50–160** | **probe plan about 2.5 h; then 2 h; then 15–63 h** |
+| **Total** | 415 | | | **about 50–160** | **probe plan about 2.5 h; then 2 h; then 15–63 h** |
 
 * **The basis (low confidence for SB).** GP-GOMEA: phase 1bn (0.4–2.3 s per GPG-20K run; 28–29
   MB) and the sum of T. SB: the local smoke at 20,000 (busy machine, nice 19, train rows): Yac
@@ -371,8 +410,8 @@ W = min(11, floor((65,536 − 6,553) / per-run MB)) (`resources.py`, round 19 `e
 
 ## Plans and implementation (on `build/round20-gpgomea`)
 
-* **`round20`** (`tools/server/plan20.json`, state `server-run20`): the probe step, then S0. No
-  `then`: the plan stops.
+* **`round20`** (`tools/server/plan20.json`, state `server-run20`): the probe step, the D1 check
+  (`rdodiag-check`), then S0. No `then`: the plan stops.
 * **`round20b`** (`plan20b.json`, state `server-run20b`; the user starts it after A1): a limited S0
   (`tests/server/test_plan20.py` and the round 20 runner tests; no repro check), then phase 1bp
   with `config_dir` `configs/gomea/phase1bp-gpg` (the full spec and the 3 GP-GOMEA manifests; an
@@ -387,8 +426,10 @@ W = min(11, floor((65,536 − 6,553) / per-run MB)) (`resources.py`, round 19 `e
 * **Code.** `tools/gomea/gpgomea_sr_runner.py` (the arm keys `"argv_by_dataset"` and
   `"moses_size"`), `tools/gomea/phase_report.py` (the spec key `"gpgomea_moses_size"`),
   `tools/gomea/phase_run.sh` (`gp-<name>.json` manifests; a phase with GP-GOMEA manifests only),
-  `tools/server/setup.sh` step 6b and its smoke, `orchestrate.py` (the requirement
-  `gpgomea-evallimit`; the bundle keeps `progress.csv` and the build record; new: a `config_dir`
+  `tools/server/setup.sh` step 6b and its smoke, step 6c (D1) and `docs/gomea/round20/
+  gpgomea-rdodiag.diff`, `tools/server/rdodiag_compare.py` (the D1 check), the runner key
+  `rdo_diag`, `orchestrate.py` (the requirement
+  `gpgomea-evallimit`; the bundle keeps `progress.csv` and the build records; new: a `config_dir`
   with `spec.json` and `gp.json` and no `sr.json` is valid). The plan names `round20b` and
   `round20c`.
 * **Configs.** `configs/gomea/phase1bp/` (spec and 7 manifests: `gp.json`, `gp-100K.json`,
@@ -399,7 +440,18 @@ W = min(11, floor((65,536 − 6,553) / per-run MB)) (`resources.py`, round 19 `e
 * **Tests.** `tests/server/test_plan20.py`, `tests/gomea/test_round20_sb_manifests.py` (was
   `test_sb_comparison_manifests.py`), `tests/gomea/test_round20_runner.py`, and the round 9 and
   16 plan tests.
-* Not done yet: the RV16 review; the decisions on O1 and O2. The push needs a fresh approval.
+* Not done yet: the RV16 review. The push needs a fresh approval.
+
+## Findings plan (what the findings report states)
+
+* The verdicts of P, M and S by the rules above, with size, CPU and the train–test gap.
+* **The function sets differ (O1):** GP-GOMEA `+_*_p/`, SB `+_*_aq`, the paper's SB `+_-_*_aq`,
+  pyMoses + × ÷. Each SB result names its set, and the report does not read a GP-GOMEA against
+  SB difference as a search effect only.
+* The probe and amendment A1 values, and the D1 check.
+* The NaN gap (O2): the counters of the 2 D1 runs (Con and Yac, old split 1, 20,000), as shares
+  of `rdo_calls`. They describe these 2 runs only, not the main runs.
+* For SB, `--validation` only changes the training rows (one elitist).
 
 ## Limits
 

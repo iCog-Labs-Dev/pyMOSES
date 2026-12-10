@@ -1046,7 +1046,8 @@ def make_bundle(r: Round) -> Path:
         for p in [RES / "server-run" / n for n in ("environment.json", "setup.log", "pip-freeze.txt",
                                                    "gpgomea-build.json", "gpgomea-smoke.json",
                                                    "gpgomea-evallimit-build.json",
-                                                   "gpgomea-evallimit-smoke.json")]:
+                                                   "gpgomea-evallimit-smoke.json",
+                                                   "gpgomea-rdodiag-build.json")]:
             add(tf, p)
         dirs = [RES / ph for ph in r.phases]
         dirs += [Path(d) for d in glob.glob(str(RES / "1" / "*")) if r.phase_of_bool_dir(Path(d))]

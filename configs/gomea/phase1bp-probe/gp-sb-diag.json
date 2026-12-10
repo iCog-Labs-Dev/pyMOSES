@@ -1,0 +1,93 @@
+{
+  "name": "phase1bp-probe-gp-sb-diag",
+  "datasets_dir": "../gomea-results/phase1f/datasets",
+  "datasets": [
+    "Con",
+    "Yac"
+  ],
+  "splits": [
+    1
+  ],
+  "wall_cap_s": 36000,
+  "mem_limit_mb": 8192,
+  "arms": {
+    "SB-LS": {
+      "binary": "../gomea-results/gpgomea-evallimit-build/gpgomea",
+      "train": "trainval",
+      "standardize_target": true,
+      "progress": true,
+      "moses_size": true,
+      "argv": [
+        "--functions",
+        "+_*_aq",
+        "--erc",
+        "--popsize",
+        "500",
+        "--initmaxtreeheight",
+        "6",
+        "--maxtreeheight",
+        "12",
+        "--maxsize",
+        "500",
+        "--tournament",
+        "4",
+        "--elitism",
+        "1",
+        "--subcross",
+        "0",
+        "--submut",
+        "0",
+        "--sbrdo",
+        "1.0",
+        "--unifdepthvar",
+        "--sblibtype",
+        "p_12_9999_l_n",
+        "--linearscaling",
+        "--caching",
+        "--evaluations",
+        "20000",
+        "--generations",
+        "-1"
+      ]
+    },
+    "SB-LS-DIAG": {
+      "binary": "../gomea-results/gpgomea-rdodiag-build/gpgomea",
+      "train": "trainval",
+      "standardize_target": true,
+      "progress": true,
+      "moses_size": true,
+      "argv": [
+        "--functions",
+        "+_*_aq",
+        "--erc",
+        "--popsize",
+        "500",
+        "--initmaxtreeheight",
+        "6",
+        "--maxtreeheight",
+        "12",
+        "--maxsize",
+        "500",
+        "--tournament",
+        "4",
+        "--elitism",
+        "1",
+        "--subcross",
+        "0",
+        "--submut",
+        "0",
+        "--sbrdo",
+        "1.0",
+        "--unifdepthvar",
+        "--sblibtype",
+        "p_12_9999_l_n",
+        "--linearscaling",
+        "--caching",
+        "--evaluations",
+        "20000",
+        "--generations",
+        "-1"
+      ]
+    }
+  }
+}

@@ -2076,13 +2076,15 @@ The local smoke gate of the pre-registration (Con and Yac, old split 1) is a sep
 ## Round 20 (DRAFT: not approved, do not start)
 
 The twentieth round (`SERVER-ROUND20-PREREGISTRATION.md`, a draft with the user's decisions of
-2026-12-10; blocker O1 is open) has one phase, 1bp: two tools of the authors' C++ code base
+2026-12-10, O1 and O2 included) has one phase, 1bp: two tools of the authors' C++ code base
 against BASE-TLS of round 16, on splits 81-90. GP-GOMEA: 270 runs; SB (RDO with linear scaling):
 130 runs; no MOSES run. Three plans:
 
 * **round20** (`tools/server/plan20.json`, state `server-run20/`): the probe step
-  (`configs/gomea/phase1bp-probe`: the GP-GOMEA pilot on old split 1 and the SB memory probe,
-  SB-LS on Tow and Air, split 81, 24,576 MB, W 2), then S0. **The plan stops.** Bring back its
+  (`configs/gomea/phase1bp-probe`: the GP-GOMEA pilot on old split 1; the D1 runs, SB-LS on the
+  builds of steps 6b and 6c, Con and Yac, old split 1; the SB memory probe, SB-LS on Tow and Air,
+  split 81, 24,576 MB, W 2), then the D1 check (`rdodiag-check`: `tools/server/rdodiag_compare.py`,
+  record `server-run20/rdodiag-check.json`; not fatal), then S0. **The plan stops.** Bring back its
   bundle. The agent writes amendment A1 (the SB per-run limits, W and wall caps); the user
   approves it; the configs change in one commit.
 * **round20b** (`plan20b.json`, state `server-run20b/`): start it by hand after A1. A limited S0,
@@ -2099,6 +2101,15 @@ The record is `server-run/gpgomea-evallimit-build.json`. Step 6b is not fatal fo
 phase step needs it (requirement `gpgomea-evallimit`: `ok` and `exact` true and the binary in
 place); else the step is skipped with the reason. Both tools use this binary.
 
+**The diagnostic build D1 (set-up step 6c, O2).** `setup.sh` checks the SHA-256 of the exact-limit
+patch and of `docs/gomea/round20/gpgomea-rdodiag.diff`, applies both to the step 6 source and
+builds into `../gomea-results/gpgomea-rdodiag-build/` (record
+`server-run/gpgomea-rdodiag-build.json`, kept in the bundle). The patch only counts RDO events and
+prints one stdout line, `RDO diagnostics:` with `rdo_calls`, `rdo_impossible`, `rdo_no_branch`,
+`lib_query_nonfinite`, `lib_search_inf`, `const_inserts` and `const_inserts_after_inf`; the runner
+puts them into the summary key `rdo_diag`. Step 6c is not fatal: setup shows `gpgomea-rd`, and
+only the 2 D1 runs of the probe need it.
+
 **One-time server steps before the round** (after the user approves the pre-registration and the
 push): as in round 19 (status of the earlier round, `rm -rf /tmp/pytest-of-jovyan`, `git pull
 --ff-only`, `bash tools/server/setup.sh`, which must end with `SETUP OK` and show `gpgomea-el OK`),
@@ -2111,9 +2122,10 @@ After the probe and the approved amendment (a new commit): `git pull --ff-only`,
     bash tools/server/start.sh --plan round20b
 
 **Arms** (all: trained on `trainval.dat` of the split with `--validation` and the target
-standardized; the arm keys `"standardize_target"`, `"progress"` and `"moses_size"`; functions
-`+_*_p/`). GP-GOMEA: `--linearscaling --erc --gomea --ims 4_1 --popsize 64 --generations -1`.
-SB: the paper's RDOxLS+LS (`--popsize 500 --maxsize 500 --sbrdo 1.0 --sblibtype p_12_9999_l_n
+standardized; the arm keys `"standardize_target"`, `"progress"` and `"moses_size"`). GP-GOMEA:
+`--linearscaling --functions +_*_p/ --erc --gomea --ims 4_1 --popsize 64 --generations -1`.
+SB: the paper's RDOxLS+LS with `--functions +_*_aq` (O1: `p/` has no inverse in the SB code;
+`--popsize 500 --maxsize 500 --sbrdo 1.0 --sblibtype p_12_9999_l_n
 --linearscaling --caching`, and the other flags of the pre-registration).
 
 | Arm | Budget | Manifest | Runs |

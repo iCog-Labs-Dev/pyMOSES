@@ -910,3 +910,11 @@ user confirms it.
   contrasts, Holm), M (GPG-SIZE, GPG-CPU), S (secondary), the verdict rule of round 19. **Not an
   approval to run:** the merged pre-registration waits for the user's answer on blocker O1 (`p/`
   has no inverse in the SB code) and for the user's approval of the text.
+* **Round 20 O1 and O2 decided (2026-12-10), origin: the user, on the coordinator's
+  recommendation:** "go with your recommendations for O1 and O2". O1 (a): SB uses `+_*_aq`
+  (`p/` has no inverse in the SB code); GP-GOMEA keeps `+_*_p/`; the difference is recorded in
+  the pre-registration and its findings plan. O2 (a): build D1, the diagnostic patch with the
+  RDO counters (`docs/gomea/round20/gpgomea-rdodiag.diff`), as a second build in `setup.sh` step 6c
+  (SHA-256 check of the patch, not fatal), with its D1 runs in the round20 probe step and a server
+  check that D1 gives the same final program and evaluation counts as the build of step 6b (same
+  seed). Still not an approval to run: the pre-registration waits for the user's approval.

@@ -1,10 +1,12 @@
 """Server round 20 (``docs/gomea/SERVER-ROUND20-PREREGISTRATION.md``, from the SB comparison
 draft ``SB-COMPARISON-PREREGISTRATION.md``): the SB manifests of phase 1bp
-(``configs/gomea/phase1bp/gp-sb*.json``) and of the probe (``phase1bp-probe/gp-sb.json``).
+(``configs/gomea/phase1bp/gp-sb*.json``) and of the probe (``phase1bp-probe/gp-sb.json`` and
+``gp-sb-diag.json``, the D1 runs of O2).
 
 * The SB argv is RDO with linear scaling in the error and within library search (the paper's
   RDOxLS+LS, Virgolin et al. GECCO 2019, Table 1), with the user's decisions of 2026-12-10:
-  the functions ``+_*_p/`` (decision 4; the paper has ``+_-_*_aq``), population 500 and
+  the functions ``+_*_aq`` (O1: decision 4 gave ``+_*_p/``, but ``p/`` has no inverse in the SB
+  code; the paper has ``+_-_*_aq``), population 500 and
   ``--maxsize 500`` (decision 6), ``--caching`` (decision 2), trainval with ``--validation``
   (decision 3). The binary is the server build with the exact evaluation limit (setup.sh step
   6b).
@@ -28,7 +30,7 @@ import round20_design as design  # noqa: E402
 
 CFG = REPO / "configs" / "gomea"
 SB_FILES = [CFG / "phase1bp" / m for m in design.SB_MANIFESTS] + [
-    CFG / "phase1bp-probe" / "gp-sb.json"]
+    CFG / "phase1bp-probe" / "gp-sb.json", CFG / "phase1bp-probe" / "gp-sb-diag.json"]
 # paper Table 1 (RDOxLS+LS) -> GP-GOMEA flags; the order is free
 PAPER = {
     "--functions": "+_-_*_aq",  # {+, -, x, AQ}
@@ -43,7 +45,7 @@ PAPER = {
     "--sbrdo": "1.0",
     "--sblibtype": "p_12_9999_l_n",  # population library, LS within library search
 }
-USER = {"--functions": "+_*_p/"}  # decision 4: the only change of the paper's flags
+USER = {"--functions": "+_*_aq"}  # O1 (the user, 2026-12-10): the only change of the paper's flags
 SWITCHES = ("--erc", "--unifdepthvar", "--linearscaling", "--caching")
 
 
@@ -66,7 +68,7 @@ def _pairs(argv):
 def test_the_sb_manifests_cover_the_partner_runs():
     want = {("SB-LS", d) for d in design.DS7} | {("SB-LS-100K", d) for d in design.DS6}
     have = set()
-    for f in SB_FILES[:-1]:
+    for f in SB_FILES[:-2]:
         m = _load(f)
         assert m["splits"] == list(range(81, 91))
         assert m["datasets_dir"] == "../gomea-results/phase1f/datasets"
@@ -78,12 +80,15 @@ def test_the_sb_manifests_cover_the_partner_runs():
 def test_every_sb_arm_has_the_keys_of_the_preregistration():
     for f in SB_FILES:
         for arm, a in _load(f)["arms"].items():
-            assert arm in design.SB_ARMS
-            assert a["binary"] == design.BINARY and "binary_sha256" not in a
+            assert arm in design.SB_ARMS + ["SB-LS-DIAG"]
+            assert a["binary"] == (design.RDODIAG_BINARY if arm == "SB-LS-DIAG"
+                                   else design.BINARY)
+            assert "binary_sha256" not in a
             assert a["train"] == "trainval"  # decision 3: --validation, as phase 1bn
             assert a["standardize_target"] is a["progress"] is a["moses_size"] is True
             p = _pairs(a["argv"])
             assert p["--evaluations"] == ("100000" if arm == "SB-LS-100K" else "20000")
+            assert p["--functions"] == "+_*_aq"
             assert p["--generations"] == "-1"
             assert "--gomea" not in p and "--ims" not in p and "--sbagx" not in p
 
