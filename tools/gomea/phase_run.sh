@@ -53,10 +53,27 @@ run() { case "$(basename "$1")" in bool*) bench "$1" ;; sr*) sr "$1" ;; gp*) gp 
 # $R/$P/runner-errors.txt, the phase goes on with the next manifest, and phase_run.sh exits 3
 # at the end (after the reports), so the orchestrator retries the phase once and then marks it
 # failed. The runners skip the runs that already have a summary.
+# Server round 21 (review R1): the Boolean runner also exits 1 when it ended every run but one
+# or more runs are not "ok" (timeout or error; benchmarks/gomea/runner.py, run_manifest). That
+# is a result, not a runner failure: when a Boolean runner exits 1, its dry run passes the code
+# check and says every run is complete (a summary each), phase_run.sh logs the manifest in
+# $R/$P/runs-not-ok.txt and goes on without exit 3. Any other non-zero exit stays an F2 failure.
 RUNNER_FAIL=0
+bool_all_done() {  # the dry run: code check ok and "already complete: N/N"
+    local out
+    out=$($PY -m benchmarks.gomea.runner "$1" --dry-run 2>/dev/null) || return 1
+    printf '%s\n' "$out" | grep -Eq '^already complete: ([0-9]+)/\1$'
+}
 runrc() {
     run "$1"
     local rc=$?
+    case "$(basename "$1")" in
+        bool*) if [ $rc -eq 1 ] && bool_all_done "$1"; then
+                   echo "runs not ok (runner exit 1, every run ended) for $1 $(date -Is)" \
+                       | tee -a "$R/$P/runs-not-ok.txt"
+                   return 0
+               fi ;;
+    esac
     if [ $rc -ne 0 ]; then
         echo "runner exit $rc for $1 $(date -Is)" | tee -a "$R/$P/runner-errors.txt"
         RUNNER_FAIL=1

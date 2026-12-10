@@ -92,11 +92,86 @@ def test_phase_report_runs_on_the_round_21_results(tmp_path):
     assert load(tmp_path / "pr" / "verdict.json") == {}
 
 
-def test_phase_run_runs_extra_boolean_manifests_at_stage_1_only():
-    text = (REPO / "tools/gomea/phase_run.sh").read_text()
-    assert ('for m in "$Q/bool.json" "$Q"/bool-*.json "$Q/sr.json" "$Q"/sr-*.json '
-            '"$Q/gp.json"; do') in text
-    assert "sr-ext-*|bool-ext-*) continue" in text
+# ---- phase_run.sh with fake runners: the stage-1 order, and review R1 (a Boolean runner that
+# ends every run but some runs are not ok is not a phase failure)
+
+FAKE_RUNNER = r"""import json, sys
+from pathlib import Path
+args = [a for a in sys.argv[1:] if not a.startswith("--")]
+m = json.loads(Path(args[0]).read_text())
+res = Path(__file__).resolve().parents[3] / "gomea-results"
+if "--dry-run" in sys.argv:  # the Boolean runner's dry run
+    print(f"result directory: {res / '1' / m['name']}")
+    print(f"already complete: {m.get('done', '1/1')}")
+    sys.exit(m.get("dry_rc", 0))
+with open(res / "order.txt", "a") as f:
+    f.write(Path(args[0]).name + "\n")
+sys.exit(m.get("rc", 0))
+"""
+
+
+def _phase_rig(tmp_path, manifests):
+    repo, res = tmp_path / "pyMoses", tmp_path / "gomea-results"
+    g = repo / "tools" / "gomea"
+    g.mkdir(parents=True)
+    res.mkdir()
+    shutil.copy(REPO / "tools" / "gomea" / "phase_run.sh", g / "phase_run.sh")
+    b = repo / "benchmarks" / "gomea"
+    b.mkdir(parents=True)
+    for f in (g / "gpgomea_sr_runner.py", g / "moses_sr_runner.py", b / "runner.py"):
+        f.write_text(FAKE_RUNNER)
+    (g / "phase_report.py").write_text(
+        "import sys, pathlib\np = pathlib.Path(sys.argv[4]); p.mkdir(parents=True, exist_ok=True)"
+        "\n(p / 'verdict.json').write_text('{}')\n")
+    (repo / ".venv" / "bin").mkdir(parents=True)
+    (repo / ".venv" / "bin" / "python").symlink_to(sys.executable)
+    q = repo / "configs" / "gomea" / "tp"
+    q.mkdir(parents=True)
+    (q / "spec.json").write_text(json.dumps({"primary": []}))
+    for f, m in manifests.items():
+        (q / f).write_text(json.dumps({"name": f"tp-{f[:-5]}", **m}))
+    r = subprocess.run(["bash", "tools/gomea/phase_run.sh", "tp"], cwd=repo, capture_output=True,
+                       text=True, timeout=60, env={**os.environ, "WORKERS": "1"})
+    return r, res
+
+
+def test_phase_run_stage_1_order_with_both_rounds_manifests(tmp_path):
+    names = ["bool.json", "bool-mux11.json", "bool-ext-maj5.json", "sr.json", "sr-z.json",
+             "sr-ext-Con.json", "gp.json", "gp-z.json", "gp-ext-Con.json"]
+    r, res = _phase_rig(tmp_path, {n: {} for n in names})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (res / "order.txt").read_text().split() == [
+        "bool.json", "bool-mux11.json", "sr.json", "sr-z.json", "gp.json", "gp-z.json"]
+
+
+@pytest.mark.parametrize("bool_m, phase_rc, not_ok, error", [
+    ({"rc": 1, "done": "3/3"}, 0, True, False),                 # R1: some runs not ok
+    ({"rc": 1, "done": "2/3"}, 3, False, True),                 # a run has no summary
+    ({"rc": 1, "done": "3/3", "dry_rc": 1}, 3, False, True),    # the code check refuses
+    ({"rc": 2, "done": "3/3"}, 3, False, True),                 # another exit code
+    ({"rc": 0, "done": "3/3"}, 0, False, False),                # all runs ok
+])
+def test_phase_run_and_the_boolean_runner_exit(tmp_path, bool_m, phase_rc, not_ok, error):
+    r, res = _phase_rig(tmp_path, {"bool.json": bool_m, "sr.json": {}})
+    assert r.returncode == phase_rc, r.stdout + r.stderr
+    assert (res / "order.txt").read_text().split() == ["bool.json", "sr.json"]  # goes on
+    assert "all done" in r.stdout
+    assert (res / "tp" / "runs-not-ok.txt").exists() == not_ok
+    assert (res / "tp" / "runner-errors.txt").exists() == error
+    if not_ok:
+        assert "for configs/gomea/tp/bool.json" in (res / "tp" / "runs-not-ok.txt").read_text()
+
+
+def test_phase_run_keeps_f2_for_a_regression_or_gp_runner_exit_1(tmp_path):
+    """R1 applies only to the Boolean runner: exit 1 of sr or gp runners stays a failure."""
+    for f in ("sr.json", "gp.json"):
+        sub = tmp_path / f[:2]
+        sub.mkdir()
+        r, res = _phase_rig(sub, {f: {"rc": 1, "done": "3/3"}})
+        assert r.returncode == 3, r.stdout + r.stderr
+        assert not (res / "tp" / "runs-not-ok.txt").exists()
+        assert f"runner exit 1 for configs/gomea/tp/{f}" in (
+            res / "tp" / "runner-errors.txt").read_text()
 
 
 def test_the_plan_name_resolves_and_the_help_texts_name_it():
