@@ -1,0 +1,28 @@
+{
+ "note": "output of the local machine's patched binary (gpgomea_evallimit_smoke.py)",
+ "args": [
+  "--seed",
+  "7",
+  "--parallel",
+  "1",
+  "--linearscaling",
+  "--functions",
+  "+_*_p/",
+  "--erc",
+  "--gomea",
+  "--initmaxtreeheight",
+  "4",
+  "--ims",
+  "4_1",
+  "--popsize",
+  "64",
+  "--evaluations",
+  "5000",
+  "--generations",
+  "-1"
+ ],
+ "sha256": "1d2a5d9adf5fc106d1250e779e1b0b6aa2e820e41e3665a5ef6d5cda8de1be46",
+ "search_evals": 5000,
+ "stdout_evals": 5001,
+ "binary_sha256": "96d5c8cc572e0d235c0444c80352c11f477117bfe03d2759c15daf9015eb323d"
+}

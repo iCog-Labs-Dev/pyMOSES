@@ -38,7 +38,8 @@ Step types: `check` (S0: pytest and the reproducibility check; failures are flag
 fatal), `choice` (server round 8: `argv`, a command run once from the repository root, with
 `{repo}`, `{results}` and `{state}` replaced; done when it exits 0, else failed; its
 `record` file, a JSON object that the command writes, goes into the `choice` event) and
-`phase` (optionally `requires: ["gpgomea"]`, `["knob-cap:PILOT"]` (PILOT's
+`phase` (optionally `requires: ["gpgomea"]`, `["gpgomea-evallimit"]` (server round 20: the
+GP-GOMEA build with the exact evaluation limit, setup.sh step 6b), `["knob-cap:PILOT"]` (PILOT's
 `knob-cap.json`, written by tools/gomea/set_knob_cap.py), `["const-opt:PHASE"]` (round 3:
 PHASE's `const-opt-choice.json`, written by tools/gomea/set_const_opt.py) or
 `["datasets:A,B,..."]` (round 3: each dataset built and verified by setup.sh under
@@ -104,7 +105,8 @@ BUNDLE_SKIP = {"moses.log", "train_scaled.csv"}
 RUN_FILES = {"summary.json", "manifest.json", "events.jsonl", "environment.json",
              "run_order.json", "seeds.json", "lineage.json", "reseed.json",
              "longrand-p.json", "knob-cap.json", "const-opt-choice.json",
-             "hc_progress.jsonl"}  # round 17: the HC progress lines (one per deme)
+             "hc_progress.jsonl",  # round 17: the HC progress lines (one per deme)
+             "progress.csv"}  # round 20: the GP-GOMEA progress per generation
 # What one plan's environment must not give to the next plan of a chain.
 CHAIN_ENV_DROP = ("RETRY_FAILED", "REPRO_ONLY", "PLAN", "ORCH_CHAINED", "ORCH_NO_CHAIN")
 CHAIN_START_WAIT_S = 120
@@ -463,6 +465,21 @@ class Round:
             for b in (RES / "phase1b/gpgomea-build/gpgomea", RES / "gpgomea-seed-build/gpgomea-seed"):
                 if not os.access(b, os.X_OK):
                     return f"GP-GOMEA binary {b} missing"
+            return None
+        if req == "gpgomea-evallimit":
+            # server round 20: setup.sh step 6b (the patch of Phase 1bn, amendment A1)
+            j = RES / "server-run" / "gpgomea-evallimit-build.json"
+            try:
+                d = json.loads(j.read_text())
+            except (OSError, ValueError):
+                return f"GP-GOMEA (exact evaluation limit) not built ({j} missing or unreadable; run setup.sh)"
+            if not d.get("ok"):
+                return f"GP-GOMEA (exact evaluation limit) build failed ({j}: {d.get('error')})"
+            if d.get("exact") is not True:
+                return f"GP-GOMEA (exact evaluation limit): the smoke run did not stop at its limit ({j})"
+            b = RES / "gpgomea-evallimit-build" / "gpgomea"
+            if not os.access(b, os.X_OK):
+                return f"GP-GOMEA binary {b} missing"
             return None
         if req.startswith("knob-cap:"):
             # round 2: the pilot's K must be set (tools/gomea/set_knob_cap.py) first
@@ -1024,7 +1041,9 @@ def make_bundle(r: Round) -> Path:
                     continue
                 add(tf, Path(dirpath) / f)
         for p in [RES / "server-run" / n for n in ("environment.json", "setup.log", "pip-freeze.txt",
-                                                   "gpgomea-build.json", "gpgomea-smoke.json")]:
+                                                   "gpgomea-build.json", "gpgomea-smoke.json",
+                                                   "gpgomea-evallimit-build.json",
+                                                   "gpgomea-evallimit-smoke.json")]:
             add(tf, p)
         dirs = [RES / ph for ph in r.phases]
         dirs += [Path(d) for d in glob.glob(str(RES / "1" / "*")) if r.phase_of_bool_dir(Path(d))]

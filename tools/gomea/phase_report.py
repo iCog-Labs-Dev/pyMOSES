@@ -33,6 +33,7 @@ SPEC_JSON (one per phase, `configs/gomea/<phase>/spec.json`)::
      "deme_table": true,                   # optional (server round 16, 1bk), default false
      "rv_table": true,                     # optional (server round 16, 1bk), default false
      "moves_table": true,                  # optional (server round 19, 1bo), default false
+     "gpgomea_moses_size": true,           # optional (server round 20, 1bp), default false
      "pooled_problems": [problem, ...],    # optional (server round 17, 1bl)
      "partners": {"dirs": [...], "pairs": {arm: arm, ...}}}  # optional (server round 17, 1bl)
                                      # (a list of arms: server round 18, 1bm)
@@ -182,6 +183,16 @@ the report does not change:
   Server round 18 (1bm): a value of `"pairs"` can be a list of partner arms (HC-TLS-PEN to
   BASE-TLS of round 16 and HC-TLS of round 17); a spec with strings gives the same report.
 
+Server round 20 (1bp, C++ GP-GOMEA against BASE-TLS). One optional spec key; without it the
+report does not change:
+
+* `"gpgomea_moses_size": true`: the program size of a GP-GOMEA summary with the field
+  `moses_style_size` (`gpgomea_sr_runner.py`, the arm key `"moses_size"`: the MOSES-style node
+  count of the program plus 2 for the linear scaling a + b*f) is that field, so that it compares
+  with the size of BASE-TLS (the node count plus `n_terms`). `program_size`, `median_size` and
+  the per-run `size` use it. A GP-GOMEA summary without the field (or with the value None) keeps
+  the rule of before.
+
 A run with the summary key `hc_progress_error` (round 17: the HC progress hook stopped writing
 after a write error; the RV16 review of round 17, G1): the round 16 tables do not use its
 checkpoints after its last written line or its deme count, and OUT_DIR/hc_progress_errors.csv
@@ -267,6 +278,8 @@ def _size(s: dict) -> int | None:
     """Program size: the node count (`_nodes`). With the spec key `"size_terms"` (server round
     13; `main` marks each summary with `_size_terms`), plus `n_terms` when the final model uses
     the per-term fit (`run_table.terms_size`)."""
+    if s.get("_gpg_moses_size") and s.get("moses_style_size") is not None:
+        return int(s["moses_style_size"])  # server round 20 (spec key "gpgomea_moses_size")
     n = _nodes(s)
     if n is None or not s.get("_size_terms"):
         return n
@@ -509,6 +522,13 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     # server round 17: the partner runs of another round, beside the own runs
     loaded = partner_report.load(spec, runs) if spec.get("partners") else {}
+    if spec.get("gpgomea_moses_size"):
+        # server round 20: the MOSES-style size of a GP-GOMEA program
+        for arms in runs.values():
+            for seeds in arms.values():
+                for s in seeds.values():
+                    if "moses_style_size" in s:
+                        s["_gpg_moses_size"] = True
     if spec.get("size_terms"):
         # server round 13: the program size of a TLS arm counts the term weights
         for arms in runs.values():
@@ -645,7 +665,7 @@ def main(argv: list[str] | None = None) -> int:
 def _round13_keys(spec: dict) -> str | None:
     """Server round 13: an error message for a malformed `size_terms`, `run_table` or
     `same_search` key, else `None`."""
-    for k in ("size_terms", "run_table"):
+    for k in ("size_terms", "run_table", "gpgomea_moses_size"):
         if k in spec and not isinstance(spec[k], bool):
             return f"spec key {k!r} must be true or false, got {spec[k]!r}"
     pairs = spec.get("same_search", [])

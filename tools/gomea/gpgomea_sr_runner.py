@@ -69,6 +69,22 @@ before. `expand` refuses a value of an arm key that is not true or false.
   run with the best VALIDATION MSE (`IMSHandler::GetFinalElitist`), and its training MSE can be
   higher than the best training MSE of all runs. `end_equals_summary` tells whether they are
   equal (within the tolerance). Without `--validation` they must be equal.
+
+**Server round 20 (`SERVER-ROUND20-PREREGISTRATION.md`; opt-in, new fields only).** An arm
+without these keys gives the command line, the files and the summary of before.
+
+* Arm key `"argv_by_dataset": {dataset: [flags], ...}`: the flags of a dataset go after the
+  arm's `argv` (round 20: `--time T` of GPG-CPU, the median CPU seconds of BASE-TLS on that
+  dataset). `expand` refuses the key when it is not an object of lists of strings, or when a
+  dataset of the manifest has no entry.
+* Arm key `"moses_size": true`: the summary gets `moses_style_nodes`, `scaling_params` and
+  `moses_style_size` (`moses_style_nodes(final_program)`, plus 2 for a and b when the argv has
+  `--linearscaling`, else 0). The rule counts the program as a MOSES combo program is counted
+  (`phase_report._nodes`: each "(" and each atom), after three rewrites that MOSES would do: a
+  subtree without a variable is one constant; a chain of `+` (or of `*`) is one n-ary node; and
+  `a-b` is `+(a *(-1 b))` (MOSES has no minus). `p/` and `aq` count as one binary node (MOSES
+  has `/`, and no analytic quotient). It is an approximation: MOSES reduces more than this. A
+  program that does not parse gives `moses_style_nodes` None and `moses_style_error`.
 """
 
 from __future__ import annotations
@@ -325,6 +341,8 @@ def _run_one(job: dict) -> dict:
         summary["target_standardization"] = std  # Phase 1bn
     if job.get("binary_sha256"):
         summary["binary_sha256"] = job["binary_sha256"]  # amendment A1 (checked above)
+    if job.get("moses_size"):
+        summary.update(moses_size_fields(parsed["final_program"], job["argv"]))  # round 20
     if job.get("progress"):
         # Phase 1bn: the per-generation progress from stats_generations.txt and its check
         rows = progress_records(run_dir / "stats_generations.txt", var_train)
@@ -339,7 +357,106 @@ def _run_one(job: dict) -> dict:
     return summary
 
 
-ARM_FLAGS = ("standardize_target", "progress")  # Phase 1bn (opt-in arm keys)
+ARM_FLAGS = ("standardize_target", "progress", "moses_size")  # opt-in arm keys (1bn, round 20)
+
+
+# ---- server round 20: a size that compares with the MOSES node count
+
+_OPS = ("p/", "aq", "+", "-", "*", "/")
+_LEAF = re.compile(r"x\d+|-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+
+
+def parse_infix(text: str):
+    """GP-GOMEA's printed program (`GetSubtreeHumanExpression`: `(a OP b)` for each binary node;
+    a leaf is `x<k>` or a number) as a tree: a leaf is ("x",) or ("c",), a node (op, left,
+    right). Raises ValueError for any other text."""
+    pos = 0
+
+    def expr():
+        nonlocal pos
+        if pos < len(text) and text[pos] == "(":
+            pos += 1
+            left = expr()
+            for op in _OPS:
+                if text.startswith(op, pos):
+                    pos += len(op)
+                    break
+            else:
+                raise ValueError(f"no operator at {pos} in {text!r}")
+            right = expr()
+            if pos >= len(text) or text[pos] != ")":
+                raise ValueError(f"no ')' at {pos} in {text!r}")
+            pos += 1
+            return (op, left, right)
+        m = _LEAF.match(text, pos)
+        if not m:
+            raise ValueError(f"no leaf at {pos} in {text!r}")
+        pos = m.end()
+        return ("x",) if m.group(0).startswith("x") else ("c",)
+
+    tree = expr()
+    if pos != len(text):
+        raise ValueError(f"text after the program at {pos} in {text!r}")
+    return tree
+
+
+def _has_var(t) -> bool:
+    return t[0] == "x" or (len(t) == 3 and (_has_var(t[1]) or _has_var(t[2])))
+
+
+def _moses_form(t):
+    """The n-ary tree of the rule of `moses_style_nodes`: (op, [children]) or a leaf."""
+    if len(t) == 1:
+        return t
+    if not _has_var(t):
+        return ("c",)
+    op, a, b = t[0], _moses_form(t[1]), _moses_form(t[2])
+    if op == "-":
+        neg = ("c",) if b == ("c",) else (("*", [("c",), *b[1]]) if b[0] == "*"
+                                          else ("*", [("c",), b]))
+        op, b = "+", neg
+    if op in ("+", "*"):
+        kids = []
+        for k in (a, b):
+            kids += k[1] if k[0] == op else [k]
+        return (op, kids)
+    return (op, [a, b])
+
+
+def _count(t) -> int:
+    return 1 if len(t) == 1 else 2 + sum(_count(k) for k in t[1])
+
+
+def moses_style_nodes(program: str) -> int:
+    """The node count of GP-GOMEA's printed program by the MOSES rule (see the module
+    docstring, server round 20). Raises ValueError when the program does not parse."""
+    return _count(_moses_form(parse_infix(program.strip())))
+
+
+def moses_size_fields(program, argv) -> dict:
+    """Server round 20: the summary fields of the arm key `"moses_size"`."""
+    params = 2 if "--linearscaling" in argv else 0
+    try:
+        n = None if program is None else moses_style_nodes(program)
+        err = None if program is not None else "no program"
+    except ValueError as exc:
+        n, err = None, str(exc)
+    out = {"moses_style_nodes": n, "scaling_params": params,
+           "moses_style_size": None if n is None else n + params}
+    if err is not None:
+        out["moses_style_error"] = err
+    return out
+
+
+def _argv_by_dataset(arm: str, a: dict, datasets) -> None:
+    """Server round 20: refuse a malformed `argv_by_dataset`."""
+    v = a["argv_by_dataset"]
+    if not isinstance(v, dict) or not all(
+            isinstance(x, list) and all(isinstance(t, str) for t in x) for x in v.values()):
+        raise ValueError(f"arm {arm}: argv_by_dataset must map datasets to lists of strings")
+    missing = [d for d in datasets if d not in v]
+    if missing:
+        raise ValueError(f"arm {arm}: argv_by_dataset has no entry for {missing}")
 
 
 def expand(manifest: dict, out_root: Path, repo: Path) -> list[dict]:
@@ -355,6 +472,8 @@ def expand(manifest: dict, out_root: Path, repo: Path) -> list[dict]:
             if got != a["binary_sha256"]:
                 raise ValueError(f"arm {arm}: the binary {b} has SHA-256 {got}, not "
                                  f"{a['binary_sha256']!r}")
+        if "argv_by_dataset" in a:
+            _argv_by_dataset(arm, a, manifest["datasets"])  # server round 20
     mem = manifest.get("mem_limit_mb")
     if mem is not None and (isinstance(mem, bool) or not isinstance(mem, int) or mem <= 0):
         raise ValueError(f"mem_limit_mb must be a positive integer, got {mem!r}")
@@ -378,6 +497,8 @@ def expand(manifest: dict, out_root: Path, repo: Path) -> list[dict]:
                     test = run_dir / "test_std.dat"
                 if a.get("progress"):
                     extra["progress"] = True
+                if a.get("moses_size"):
+                    extra["moses_size"] = True  # server round 20
                 if mem is not None:
                     extra["mem_limit_mb"] = mem
                 if "binary_sha256" in a:
@@ -385,6 +506,7 @@ def expand(manifest: dict, out_root: Path, repo: Path) -> list[dict]:
                 argv = [str(Path(binary).resolve()), "--prob", "symbreg", "--train", str(train)]
                 argv += ["--test", str(test), "--seed", str(seed)]
                 argv += ["--parallel", "1", *a["argv"]]
+                argv += a.get("argv_by_dataset", {}).get(ds, [])  # server round 20
                 if a.get("train") == "trainval":
                     argv += ["--validation", repr(meta["gpgomea_validation_fraction"])]
                 jobs.append(

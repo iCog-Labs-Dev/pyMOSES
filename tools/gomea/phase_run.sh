@@ -4,7 +4,9 @@
 # (moses_sr_runner.py); optional extra stage-1 regression manifests sr-<name>.json (for arm
 # sets that differ by dataset); optional stage-1 gp.json (stand-alone GP-GOMEA,
 # gpgomea_sr_runner.py); optional extensions bool-ext-<task>.json, sr-ext-<dataset>.json,
-# gp-ext-<dataset>.json.
+# gp-ext-<dataset>.json. Server round 20: optional extra stage-1 GP-GOMEA manifests gp-<name>.json
+# (after gp.json, in name order; gp-ext-* stay extensions), and a phase may have only gp
+# manifests (no bool.json or sr.json).
 # Runs stage 1 (Boolean first, then regression, never concurrently), reports stage 1, runs
 # the extension of every problem with an "extend" primary contrast (one at a time), and
 # reports stage 2 over all result directories.
@@ -24,7 +26,8 @@ PY=.venv/bin/python
 Q=${PHASE_CONFIG_DIR:-configs/gomea/$P}
 W=${WORKERS:-16}
 [ -f "$Q/spec.json" ] || { echo "no $Q/spec.json" >&2; exit 2; }
-[ -f "$Q/bool.json" ] || [ -f "$Q/sr.json" ] || { echo "no $Q/bool.json or $Q/sr.json" >&2; exit 2; }
+[ -f "$Q/bool.json" ] || [ -f "$Q/sr.json" ] || [ -f "$Q/gp.json" ] \
+    || { echo "no $Q/bool.json, $Q/sr.json or $Q/gp.json" >&2; exit 2; }
 mkdir -p "$R/$P"
 dir_of() {  # result directory of a manifest
     case "$(basename "$1")" in
@@ -47,9 +50,9 @@ gp() { $PY tools/gomea/gpgomea_sr_runner.py "$1" "$R/$P" --workers "$(wfor "$1")
 run() { case "$(basename "$1")" in bool*) bench "$1" ;; sr*) sr "$1" ;; gp*) gp "$1" ;; esac; }
 echo "start $(date -Is)"
 D1=""
-for m in "$Q/bool.json" "$Q/sr.json" "$Q"/sr-*.json "$Q/gp.json"; do
+for m in "$Q/bool.json" "$Q/sr.json" "$Q"/sr-*.json "$Q/gp.json" "$Q"/gp-*.json; do
     [ -f "$m" ] || continue
-    case "$(basename "$m")" in sr-ext-*) continue ;; esac  # extensions run at stage 2
+    case "$(basename "$m")" in sr-ext-*|gp-ext-*) continue ;; esac  # extensions run at stage 2
     echo "run $m $(date -Is)$(wnote "$m")"
     run "$m"
     D1="${D1:+$D1,}$(dir_of "$m")"

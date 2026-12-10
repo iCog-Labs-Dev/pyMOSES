@@ -28,8 +28,14 @@
 #               only, so a failure here is NOT fatal; result in server-run/gpgomea-build.json.
 #               Uses the system toolchain if it is complete, else (or with FORCE_CONDA=1)
 #               a pinned micromamba + conda-forge environment. REBUILD_GPGOMEA=1 rebuilds.
+#   6b. gpgomea-el  (server round 20) GP-GOMEA 750220c with the exact evaluation limit of
+#               Phase 1bn (docs/gomea/phase1bn-results/gpgomea-evallimit.diff), built with the
+#               toolchain route of step 6 into ../gomea-results/gpgomea-evallimit-build/, and
+#               its smoke run (tools/server/gpgomea_evallimit_smoke.py: the search must stop
+#               exactly at its limit). NOT fatal; result in server-run/gpgomea-evallimit-build.json.
+#               REBUILD_GPGOMEA=1 rebuilds it too.
 #   7. env      server-run/environment.json (machine, limits, versions, git, pip freeze)
-# Exit code 0 when every required step (all but 1 and 6) is OK.
+# Exit code 0 when every required step (all but 1, 6 and 6b) is OK.
 set -u
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$REPO" || exit 1
@@ -340,6 +346,89 @@ step_gpgomea() {
     return 1
 }
 
+# ---- 6b. GP-GOMEA with the exact evaluation limit (server round 20; non-fatal)
+GPG_EL_DIFF=docs/gomea/phase1bn-results/gpgomea-evallimit.diff
+GPG_EL_DIFF_SHA=e0f47bb92003d2572bbdf049ffd332b89efb9a5f0e593e5163526492e5d8d3bb
+GPG_EL_SRC=$RES/src/GP-GOMEA-evallimit
+GPG_B3=$RES/gpgomea-evallimit-build
+GPG_EL_JSON=$SR/gpgomea-evallimit-build.json
+GPG_EL_SMOKE=$SR/gpgomea-evallimit-smoke.json
+el_json() {  # ok route error
+    .venv/bin/python - "$1" "$2" "$3" "$GPG_EL_JSON" "$GPG_B3/gpgomea" "$GPG_EL_SMOKE" "$GPG_EL_SRC" "$GPG_EL_DIFF_SHA" <<'EOF'
+import hashlib, json, os, subprocess, sys
+ok, route, err, out, b, smoke, src, dsha = sys.argv[1:]
+def sha(p):
+    try: return hashlib.sha256(open(p, "rb").read()).hexdigest()
+    except OSError: return None
+s = json.load(open(smoke)) if os.path.exists(smoke) else None
+head = subprocess.run(["git", "-C", src, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+rec = {"ok": ok == "1", "route": route or None, "error": err or None, "gp_gomea_commit": head or None,
+       "diff_sha256": dsha, "binary": b, "binary_sha256": sha(b),
+       "exact": s.get("exact") if s else None,
+       "smoke_matches_local": s.get("matches_local") if s else None,
+       "smoke": ({k: s.get(k) for k in ("ok", "rc", "search_evals", "stdout_evals", "exact", "sha256",
+                                         "matches_local", "local_binary_sha256")} if s else None)}
+json.dump(rec, open(out + ".tmp", "w"), indent=1); os.replace(out + ".tmp", out)
+EOF
+}
+el_smoke() {
+    .venv/bin/python tools/server/gpgomea_evallimit_smoke.py "$GPG_B3/gpgomea" "$RES/phase1f/datasets" \
+        --out "$GPG_EL_SMOKE" >> "$GPG_LOG" 2>&1
+}
+el_matches() {
+    .venv/bin/python -c "import json; print(json.load(open('$GPG_EL_SMOKE')).get('matches_local'))" 2>/dev/null
+}
+step_gpgomea_evallimit() {
+    if [ -z "${REBUILD_GPGOMEA:-}" ] && [ -f "$GPG_EL_JSON" ] && [ -x "$GPG_B3/gpgomea" ] \
+       && .venv/bin/python -c "import json,sys; d=json.load(open('$GPG_EL_JSON')); sys.exit(0 if d['ok'] and d['exact'] else 1)" 2>/dev/null \
+       && el_smoke; then
+        record gpgomea-el OK "already built; the search stops at its limit; output matches local: $(el_matches)"
+        return 0
+    fi
+    rm -f "$GPG_EL_SMOKE"
+    echo "=== $(date -u +%FT%TZ) step 6b (exact evaluation limit)" >> "$GPG_LOG"
+    local route
+    route=$(.venv/bin/python -c "import json; d=json.load(open('$GPG_JSON')); print(d['route'] if d.get('ok') and d.get('route') else '')" 2>/dev/null)
+    if [ -z "$route" ] || [ ! -d "$GPG_SRC/.git" ]; then
+        el_json 0 "" "the stock GP-GOMEA build of step 6 is not OK"
+        record gpgomea-el FAILED "needs step 6 (round 20 will be skipped)"; return 1
+    fi
+    if ! echo "$GPG_EL_DIFF_SHA  $GPG_EL_DIFF" | sha256sum -c --status -; then
+        el_json 0 "$route" "$GPG_EL_DIFF has another SHA-256"
+        record gpgomea-el FAILED "wrong patch file (round 20 will be skipped)"; return 1
+    fi
+    # (set -e does not act in a subshell that "if" tests, so each command has its own exit)
+    if ! (
+        rm -rf "$GPG_EL_SRC" || exit 1
+        git clone -q "$GPG_SRC" "$GPG_EL_SRC" || exit 1
+        git -C "$GPG_EL_SRC" checkout -q "$GPG_COMMIT" || exit 1
+        git -C "$GPG_EL_SRC" apply "$REPO/$GPG_EL_DIFF" || exit 1
+        mkdir -p "$GPG_B3" || exit 1
+        [ -d "$GPG_B3/armadillo-code-14.0.2" ] || cp -r "$GPG_B1/armadillo-code-14.0.2" "$GPG_B3/" || exit 1
+        if [ "$route" = conda ]; then
+            CENV=$TC/gpgomea-env
+            export PATH="$CENV/bin:$PATH"
+            if [ -x "$CENV/bin/x86_64-conda-linux-gnu-g++" ]; then export GPGOMEA_CXX=$CENV/bin/x86_64-conda-linux-gnu-g++
+            else export GPGOMEA_CXX=$CENV/bin/g++; fi
+            export GPGOMEA_CXXFLAGS="-I$CENV/include"
+            export GPGOMEA_LDFLAGS="-L$CENV/lib -Wl,-rpath,$CENV/lib -Wl,-rpath-link,$CENV/lib"
+        fi
+        echo "route $route: $("${GPGOMEA_CXX:-g++}" --version | head -1)"
+        bash tools/gomea/build_gpgomea.sh "$GPG_EL_SRC" "$GPG_B3" || exit 1
+    ) >> "$GPG_LOG" 2>&1; then
+        el_json 0 "$route" "the build with the $route toolchain failed"
+        record gpgomea-el FAILED "build failed (round 20 will be skipped; see $GPG_LOG)"; return 1
+    fi
+    if ! el_smoke; then
+        el_json 0 "$route" "the smoke run failed or did not stop exactly at its limit"
+        record gpgomea-el FAILED "smoke run failed or not exact (round 20 will be skipped; see $GPG_EL_SMOKE)"
+        return 1
+    fi
+    el_json 1 "$route" ""
+    record gpgomea-el OK "built with the $route toolchain; the search stops at its limit; output matches local: $(el_matches)"
+    return 0
+}
+
 # ---- 7. environment
 step_env() {
     if UV_BIN=$UV .venv/bin/python tools/server/envinfo.py "$SR/environment.json"; then
@@ -352,6 +441,7 @@ step_uv && step_python && step_venv
 if [ -x .venv/bin/python ]; then
     step_datasets
     step_gpgomea
+    step_gpgomea_evallimit
     step_env
 fi
 
@@ -360,7 +450,7 @@ echo "=== setup summary ($(date -u +%FT%TZ))"
 FAIL=0
 for i in "${!STEPS[@]}"; do
     printf '  %-9s %-7s %s\n' "${STEPS[$i]}" "${STATUS[$i]}" "${NOTES[$i]}"
-    case "${STEPS[$i]}:${STATUS[$i]}" in disk:*|gpgomea:*|*:OK) ;; *) FAIL=1 ;; esac
+    case "${STEPS[$i]}:${STATUS[$i]}" in disk:*|gpgomea:*|gpgomea-el:*|*:OK) ;; *) FAIL=1 ;; esac
 done
 for s in uv python venv datasets env; do
     printf '%s\n' "${STEPS[@]}" | grep -qx "$s" || { printf '  %-9s %-7s %s\n' "$s" "NOT RUN" "(an earlier step failed)"; FAIL=1; }
