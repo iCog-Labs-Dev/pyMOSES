@@ -944,3 +944,10 @@ user confirms it.
   the round 21 code while round 20 runs. Review R1 of the round 20 build (a Boolean runner with
   runs that are not ok made `phase_run.sh` exit 3) is fixed on this branch, as the coordinator
   asked. The push needs a fresh approval.
+* **Round 21 amendment A1 approved (2026-12-10), origin: review finding F1, approved by the
+  user:** in `SERVER-ROUND21-PREREGISTRATION.md` ("Amendment A1"), G = exp(mean d) becomes
+  G = exp(HL) (the Hodges-Lehmann estimate of d). The reason: one failed run gave G = 1e304 and
+  could invert the verdict. The signed-rank test keeps "failed run = infinitely bad". A verdict
+  needs Holm p < 0.025, G ≤ 0.9 or G ≥ 1.111, and the sign of HL that agrees with the
+  signed-rank statistic. HL not finite gives "undecided". The report gives the failed runs of
+  each arm. The same rule applies to S1 and S3. No result of round 21 existed.

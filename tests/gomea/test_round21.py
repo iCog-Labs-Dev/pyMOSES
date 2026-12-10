@@ -365,3 +365,86 @@ def test_verdict_rule_and_extension(tmp_path, monkeypatch):
     assert v2["primary"]["maj5"] == "grows"  # kept from stage 1
     assert v2["primary"]["Con"] in ("tie", "grows", "shrinks")  # a new verdict, never extend
     assert v2["extend"] == []
+
+
+# ---- amendment A1 (review F1): G = exp(HL), the sign check, failed runs per arm
+
+
+def _idx(problem, errors):
+    """{problem: {(fixture, seed): {arm: run}}} from a list of {arm: error} (inf = failed)."""
+    return {problem: {("f", i): {a: {"error": e, "imp_rate": None,
+                                     "status": "ok" if math.isfinite(e) else "timeout"}
+                                 for a, e in es.items()}
+                      for i, es in enumerate(errors)}}
+
+
+GROW = {"LTB-N1024": 1, "RT-N1024": 3, "LTB-N16": 3, "RT-N16": 3}  # d = log(2/4) on maj5
+
+
+def test_hodges_lehmann_equals_a_hand_computation():
+    # Walsh averages of [1, 2, 4]: 1, 1.5, 2.5, 2, 3, 4 -> median (2 + 2.5) / 2
+    assert rr.hodges_lehmann([1.0, 2.0, 4.0]) == 2.25
+    # [0, 0, 3, -1]: 0 0 1.5 -0.5 0 1.5 -0.5 3 1 -1 -> sorted -1 -.5 -.5 0 0 0 1 1.5 1.5 3
+    assert rr.hodges_lehmann([0.0, 0.0, 3.0, -1.0]) == 0.0
+    assert math.isclose(rr.geo([1.0, 2.0, 4.0]), math.exp(2.25))
+    assert math.isnan(rr.hodges_lehmann([]))
+
+
+def test_one_failed_run_of_40_does_not_invert_the_verdict():
+    """Review F1: 39 pairs grow, LT-B at N = 1,024 fails in one pair. Before A1: G = 1e304,
+    "shrinks". After A1: G = exp(HL) = 0.5, "grows"."""
+    errors = [dict(GROW) for _ in range(40)]
+    errors[7]["LTB-N1024"] = math.inf
+    rows = rr.primary(_idx("maj5", errors), 1, None,
+                      {"maj5": True, "mux11": True, "Con": False})
+    r = {x["problem"]: x for x in rows}["maj5"]
+    assert (r["lower"], r["higher"]) == (39, 1)
+    assert math.isclose(r["HL"], math.log(0.5)) and math.isclose(r["G"], 0.5)
+    assert r["sign"] == -1 and r["holm_p"] < rr.ALPHA
+    assert r["verdict"] == "grows"
+    assert r["failed_runs"] == "LTB-N1024:1 RT-N1024:0 LTB-N16:0 RT-N16:0"
+    assert r["note"] == ""
+
+
+def test_the_full_report_with_one_failed_run_gives_grows(tmp_path):
+    state, res = build_rig(tmp_path, fail=("maj5-x0", 21001, "LTB-N1024"))
+    out = tmp_path / "r1"
+    assert rr.main(["--stage", "1", "--state", str(state), "--results", str(res),
+                    "--out", str(out)]) == 0
+    v = json.loads((out / "verdict.json").read_text())
+    assert v["failed"] == 1 and v["primary"]["maj5"] == "grows"
+    assert v["primary_failed_runs"]["maj5"] == "LTB-N1024:1 RT-N1024:0 LTB-N16:0 RT-N16:0"
+    prim = {r["problem"]: r for r in _csv(out / "primary.csv")}
+    assert math.isclose(float(prim["maj5"]["G"]), 0.5)
+    assert (prim["maj5"]["lower"], prim["maj5"]["higher"]) == ("39", "1")
+
+
+def test_most_runs_failed_gives_undecided():
+    errors = [dict(GROW) for _ in range(40)]
+    for i in range(30):
+        errors[i]["LTB-N1024"] = math.inf
+    rows = rr.primary(_idx("maj5", errors), 1, None,
+                      {"maj5": True, "mux11": True, "Con": False})
+    r = {x["problem"]: x for x in rows}["maj5"]
+    assert r["HL"] == math.inf and math.isnan(r["G"])
+    assert r["verdict"] == "undecided"
+    assert r["note"] == "HL is not finite: 30 of 40 pairs have a failed run on one side"
+    assert r["failed_runs"].startswith("LTB-N1024:30 ")
+    # S1 at N = 1,024 has the same failed runs: also undecided
+    s1 = {(x["problem"], x["n"]): x for x in rr.secondary(_idx("maj5", errors))
+          if x["family"] == "S1"}
+    assert s1[("maj5", 1024)]["verdict"] == "undecided"
+    s3 = {(x["problem"], x["fos"]): x for x in rr.descriptive(_idx("maj5", errors))}
+    assert math.isnan(s3[("maj5", "LTB")]["G_1024_over_16"])
+
+
+def test_the_band_and_the_sign_check():
+    assert rr.rule(0.01, 1.105, "grows", "shrinks", False, 1) == "tie"  # 1.1 <= G < 1.111
+    assert rr.rule(0.01, 1.111, "grows", "shrinks", False, 1) == "shrinks"
+    assert rr.rule(0.01, 0.9, "grows", "shrinks", False, -1) == "grows"
+    # HL and the signed-rank statistic point in different directions: no verdict
+    assert rr.rule(0.01, 0.5, "grows", "shrinks", False, 1) == "tie"
+    assert rr.rule(0.01, 2.0, "grows", "shrinks", False, -1) == "tie"
+    assert rr.rule(0.01, math.nan, "grows", "shrinks", True, -1) == "undecided"
+    assert rr.direction([-1.0, 2.0, 3.0]) == 1 and rr.direction([0.0, -1.0]) == -1
+    assert rr.direction([-1.0, -2.0, 3.0]) == 0 and rr.direction([]) == 0

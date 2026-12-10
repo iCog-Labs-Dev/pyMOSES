@@ -7,6 +7,8 @@ pre-registration and the cost), with the condition "I want the round 21 not to d
 `round20c` and `phase1bp`. The round 21 code is on top of the round 20 code (branch
 `build/round21-on-20`). Round 21 starts only after round20c is `DONE`; the server does not pull
 the round 21 code while round 20 runs (`SERVER-RUN.md`, "Round 21").
+**Amendment A1 (2026-12-10, before any result):** the effect size and the verdict rule changed
+(see "Amendment A1" at the end). The user approved it.
 
 **The user's question (2026-12-10):** "Can we see if larger population increases the accuracy of
 linkage learning? How can we test that theory fairly now?" The user then approved the
@@ -173,10 +175,10 @@ with ẽ = e + 1 for Boolean and ẽ = e for Con.
 * **Test:** paired Wilcoxon signed-rank on the d_i, two-sided, with
   `benchmarks.gomea.stats.wilcoxon_signed_rank` (as in earlier rounds: pairs with d_i = 0 are
   dropped, exact p up to 25 nonzero pairs).
-* **Effect size:** the geometric mean ratio G = exp(mean d_i). The mean is used, not the median,
+* **Effect size (replaced by amendment A1, below):** the geometric mean ratio G = exp(mean d_i). The mean is used, not the median,
   because many Boolean pairs tie (phase 1h: 109 of 160 at N = 1,024), so the median of d is
   often 0.
-* **Verdict per problem:**
+* **Verdict per problem (changed by amendment A1, below):**
   * **"grows":** Holm p < 0.025 and G ≤ 0.9 (LT-B's relative advantage at N = 1,024 is at least
     10 % larger than at N = 16).
   * **"shrinks":** Holm p < 0.025 and G ≥ 1.1.
@@ -337,3 +339,35 @@ At B = 100,000 and the decided sizes (C5), if no run stops early on the target:
 * The cost of mux11 and Con in one frozen deme at N = 1,024.
 * The capture script and the plan on the server (no smoke plan; the tests use fake captures).
 * The full test suite (only the tests that the change touches ran).
+
+## Amendment A1 (2026-12-10, before any result)
+
+**Status:** approved by the user (2026-12-10). No run of round 21 existed when the user approved
+it. Origin: review finding F1 (`agent-reviews/self-build-round21-on-20-2026-12-10.md`).
+
+**Reason (review F1):** G = exp(mean d) lets one failed run decide G. A failed run counts as
+infinitely bad, so its d is ±infinite and the mean is ±infinite. Example: 39 of 40 maj5 pairs
+grow, and one LT-B-N1024 run reaches the wall cap. Then G = 1e304 and the verdict is "shrinks".
+The same defect is in S1 and S3.
+
+**The new rule (for the primary contrasts, S1 and S3):**
+
+1. The test does not change. The paired Wilcoxon signed-rank test keeps "a failed run is
+   infinitely bad"; the ranks give it the most extreme rank.
+2. G = exp(HL). HL is the Hodges-Lehmann estimate of d: the median of all Walsh averages
+   (d_i + d_j) / 2, i ≤ j. The infinite d values stay in the Walsh averages. The median stays
+   finite unless a large part of the pairs failed (about 30 % or more with a failure on one
+   side). If HL is not finite, the verdict is "undecided", and the report gives the reason.
+3. A verdict ("grows", "shrinks"; S1 "LT-B better", "LT-B worse") needs all three: Holm p <
+   0.025; G ≤ 0.9 or G ≥ 1.111; and the sign of HL agrees with the direction of the signed-rank
+   statistic (the sign of W+ − W−). If the signs disagree, the verdict is "tie".
+4. The report gives the number of failed runs of each arm next to each verdict.
+
+The extension rule (Holm p in [0.025, 0.25)) does not change. S3 stays descriptive (no
+verdict); its G is also exp(HL).
+
+**Implementation:** `tools/gomea/round21_report.py` (`hodges_lehmann`, `geo`, `direction`,
+`rule`; the columns `HL`, `sign`, `failed_runs` and `note`). In the code, a failed side is
+±1e12, and an HL of size 1e12 / 4 or more counts as not finite. Tests:
+`tests/gomea/test_round21.py` (39 of 40 with one failed run gives "grows"; HL equals a hand
+computation; 30 of 40 failed gives "undecided").
