@@ -2072,3 +2072,57 @@ all arms; it keeps the 40 STEP runs and runs the 40 MUT runs). The smoke never u
 and needs no results of round 16. The state is in `server-run19-smoke/` and
 `server-run19b-smoke/`. The smoke plans are for a local check before a push, not a server step.
 The local smoke gate of the pre-registration (Con and Yac, old split 1) is a separate step.
+
+## Round 20 (DRAFT: not approved, do not start)
+
+The twentieth round (`SERVER-ROUND20-PREREGISTRATION.md`, a draft) has one phase, 1bp: the
+authors' C++ GP-GOMEA against BASE-TLS of round 16, on splits 81-90. 270 GP-GOMEA runs; no MOSES
+run. Agent estimate: about 12 CPU-h, **about 3-4 h with S0**, so one plan, no chain.
+
+* **round20** (`tools/server/plan20.json`): S0, then phase 1bp (`configs/gomea/phase1bp`). Its
+  state is in `../gomea-results/server-run20/`.
+
+**The GP-GOMEA build with the exact evaluation limit (new set-up step 6b).** `setup.sh` clones the
+GP-GOMEA source of step 6, applies `docs/gomea/phase1bn-results/gpgomea-evallimit.diff` (checked by
+its SHA-256), builds it with the toolchain route of step 6 into
+`../gomea-results/gpgomea-evallimit-build/`, and runs `tools/server/gpgomea_evallimit_smoke.py`.
+The record is `server-run/gpgomea-evallimit-build.json`. Step 6b is not fatal for set-up, but the
+phase step needs it (requirement `gpgomea-evallimit`: `ok` and `exact` true and the binary in
+place); else the step is skipped with the reason. Run `setup.sh` again before the round, so that
+step 6b runs.
+
+**One-time server steps before the round** (after the user approves the pre-registration and the
+push): as in round 19 (status of the earlier round, `rm -rf /tmp/pytest-of-jovyan`, `git pull
+--ff-only`, `bash tools/server/setup.sh`, which must end with `SETUP OK` and show `gpgomea-el OK`),
+then:
+
+    bash tools/server/start.sh --plan round20
+
+**Arms** (all: `--linearscaling --functions +_*_p/ --erc --gomea --ims 4_1 --popsize 64
+--generations -1`; trained on `train.dat` of the split with the target standardized, no
+`--validation`; the arm keys `"standardize_target"`, `"progress"` and `"moses_size"`):
+
+| Arm | Budget | Height | Manifest | Runs |
+|---|---|---|---|---|
+| GPG-20K | `--evaluations 20000` | 4 | `gp.json` (7 datasets) | 70 |
+| GPG-SIZE | `--evaluations 20000` | Yac 4, Tow 6, others 5 (`argv_by_dataset`) | `gp.json` | 70 |
+| GPG-100K | `--evaluations 100000` | 4 | `gp-100K.json` (6 datasets, no Dow) | 60 |
+| GPG-CPU | `--time T`, T per dataset (`argv_by_dataset`) | 4 | `gp-CPU.json` (7 datasets, Tow first) | 70 |
+
+**Memory and workers** (cgroup 65,536 MB, 12 CPUs, reserve 6,553 MB): `gp.json` and
+`gp-100K.json` 2,048 MB (W 11), `gp-CPU.json` 6,144 MB (W 9). The phase step has `per_run_mb` 2048
+and `manifest_per_run_mb` `{"gp-CPU.json": 6144}`. `phase_run.sh` runs `gp.json`, then
+`gp-100K.json`, then `gp-CPU.json` (new in round 20: a phase with GP-GOMEA manifests only, and
+`gp-<name>.json` manifests). Wall caps: 3,600 s and 7,200 s (guards only).
+
+**Report** (`configs/gomea/phase1bp/spec.json`; the rules of rounds 17 to 19; Dow out of every
+verdict; partners: BASE-TLS and BASE-TLS-100K of round 16 from `gomea-results/phase1bk/`, 130
+summaries, the `summaries:` requirements). P (primary, Holm over 2): GPG-20K and GPG-100K against
+their partners on test NMSE. M (Holm over 2): GPG-SIZE and GPG-CPU against BASE-TLS on test NMSE.
+S: training NMSE, size and CPU, the budget interaction, GPG-SIZE against GPG-20K. D and DD:
+descriptive. The size of a GP-GOMEA run is `moses_style_size` (new spec key
+`"gpgomea_moses_size"`). The bundle keeps `progress.csv` of each run and the build record.
+
+**Local rehearsal only:** `tools/server/plan20-smoke.json` (`--plan smoke20`): a limited S0, the
+partners in miniature (`server-smoke19-1bk`), then `configs/gomea/server-smoke20-1bp` (old splits 1
+and 2; 1,000 and 2,000 evaluations; GPG-CPU 5 s; 54 jobs). State: `server-run20-smoke/`.
