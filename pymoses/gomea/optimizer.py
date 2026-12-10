@@ -51,7 +51,7 @@ from pymoses.gomea.const_opt import (
     scored_tree_instance,
     structure_key,
 )
-from pymoses.gomea.engine import EngineParams, GomeaEngine
+from pymoses.gomea.engine import EngineParams, EngineResult, GomeaEngine
 from pymoses.gomea.fos import FOS_TOPK_MODES
 from pymoses.gomea.gom import ACCEPTANCE_MODES, GomInterrupted, Individual
 from pymoses.gomea.knob_cap import KNOB_RANK0_MODES, KNOB_SELECT_MODES, default_explore
@@ -132,6 +132,13 @@ FOS_MODES = ("lt-b", "lt-mi", "rt", "uni", "np")
 DEME_STORE_MODES = ("all", "accepted")
 
 BUDGET_REASONS = frozenset({"global_budget", "inner_budget", "time_limit"})
+
+# NOT A PORT, server round 21 (``--gomea-restarts``): the engine's own end reasons after which
+# a deme with restarts on draws a new population, while budget is left. A reached target, a
+# budget reason, the stall rule and an interrupt end the deme as before.
+RESTART_REASONS = frozenset(
+    {"converged", "stagnation", "max_generations", "no_search_fields", "no_valid_moves"}
+)
 
 # Every value ``last_result["termination_reason"]`` can take: the engine's own
 # reasons (``GomeaEngine``'s docstring) plus the oracle's budget reasons,
@@ -354,7 +361,17 @@ class gomea_parameters:
     ``const_opt_move_seed`` (the run seed, ``-r``), not from ``randGen()``. Both moves need
     ``contin`` ``"copy"`` and ``const_opt`` ``"none"``. The three options are left out of
     ``as_dict`` unless the move is on. The CLI also refuses the moves without ``-a gomea``, and
-    ``hc_gomea_optimization`` and ``hc_lm_optimization`` refuse them."""
+    ``hc_gomea_optimization`` and ``hc_lm_optimization`` refuse them.
+
+    NOT A PORT, server round 21 (``--gomea-restarts``): ``restarts`` R (0 = off, the default,
+    then left out of ``as_dict``) lets a deme of ``-a gomea`` draw a new initial population of
+    the same N, at most R times, when the engine ends on a reason in ``RESTART_REASONS`` and
+    budget is left (GP-GOMEA starts again with a new population in the same way). The new
+    population comes from the same init stream, so it is the same for every FOS; each run
+    learns its linkage again. All runs share the oracle, so the budget, the deme cap, the memo
+    and the deme store are those of one deme. A restart that charges no evaluation ends the
+    deme. The option is refused with ``rv_step``, ``const_opt_during``, ``knob_cap`` and
+    ``const_opt`` ``"mutate"``; ``run_seeded`` (the hybrid) never restarts."""
 
     def __init__(
         self,
@@ -407,6 +424,7 @@ class gomea_parameters:
         const_opt_tolerance: float = 0.0,
         const_opt_move_share: float = MOVE_SHARE_DEFAULT,
         const_opt_move_seed: int = 0,
+        restarts: int = 0,
     ) -> None:
         if pop_size == DYNAMIC_POP_SIZE:
             if pop_fraction > 0:
@@ -612,6 +630,20 @@ class gomea_parameters:
                 )
         if not isinstance(const_opt_move_seed, int) or isinstance(const_opt_move_seed, bool):
             raise ValueError(f"const_opt_move_seed must be an integer, got {const_opt_move_seed!r}")
+        if not isinstance(restarts, int) or isinstance(restarts, bool) or restarts < 0:
+            raise ValueError(f"restarts must be an integer >= 0 (0 = off), got {restarts!r}")
+        if restarts > 0:
+            # NOT A PORT, server round 21: a restart builds a new engine with the same hooks, so
+            # the options with a state of their own across one engine run are refused.
+            for name, value, off in (
+                ("rv_step", rv_step, "off"),
+                ("const_opt_during", const_opt_during, "none"),
+                ("knob_cap", knob_cap, 0),
+            ):
+                if value != off:
+                    raise ValueError(f"restarts > 0 needs {name} {off!r}, got {value!r}")
+            if const_opt == "mutate":
+                raise ValueError("restarts > 0 does not support const_opt 'mutate'")
         parse_radii(radii)
 
         self.pop_size = pop_size
@@ -663,6 +695,7 @@ class gomea_parameters:
         self.const_opt_tolerance = float(const_opt_tolerance)
         self.const_opt_move_share = float(const_opt_move_share)
         self.const_opt_move_seed = const_opt_move_seed
+        self.restarts = restarts
 
     # The opt-in options, left out of ``as_dict`` while at their default
     # (off), so a default run's telemetry is unchanged.
@@ -687,6 +720,7 @@ class gomea_parameters:
         "rv_step": "off",
         "trace": False,
         "contin_start": "step",  # NOT A PORT, backlog 15.4 (D1b)
+        "restarts": 0,  # NOT A PORT, server round 21
     }
 
     # The knob-cap options: all left out of ``as_dict`` while ``knob_cap`` is 0
@@ -1082,10 +1116,11 @@ class gomea_optimization(optimizer_base):
         self._emit_start(sink, schema, deme, max_evals, max_time)
 
         t0 = time.perf_counter()
-        if gp.init_mode == "uniform":
-            init = build_uniform_population(schema, n, rng_init, gp.dedupe)
-        else:
-            init = build_population(
+
+        def draw() -> InitResult:
+            if gp.init_mode == "uniform":
+                return build_uniform_population(schema, n, rng_init, gp.dedupe)
+            return build_population(
                 schema,
                 n,
                 parse_radii(gp.radii),
@@ -1093,9 +1128,16 @@ class gomea_optimization(optimizer_base):
                 gp.dedupe,
                 contin_start=gp.contin_start,
             )
+
+        init = draw()
         init_s = time.perf_counter() - t0
         self._emit_init(sink, schema, gp.init_mode, init)
-        self._evolve(deme, oracle, ev, schema, init, [], rng_var, rng_link, init_s, t_start, sink)
+        # NOT A PORT, server round 21: ``draw`` is passed only when restarts are on, so a
+        # default run makes the same calls as before.
+        redraw = draw if gp.restarts > 0 else None
+        self._evolve(
+            deme, oracle, ev, schema, init, [], rng_var, rng_link, init_s, t_start, sink, redraw
+        )
 
     # GOMEA extension, Phase 1e: the GOMEA phase of ``hc_gomea_optimization``.
     def run_seeded(
@@ -1290,12 +1332,19 @@ class gomea_optimization(optimizer_base):
         init_s: float,
         t_start: float,
         sink: TelemetrySink,
+        redraw=None,
     ) -> None:
         """Evaluate ``init.genotypes`` after the already-scored ``seeded``
-        prefix, run the engine, and finalize (also on an interrupt)."""
+        prefix, run the engine, and finalize (also on an interrupt).
+
+        NOT A PORT, server round 21: with ``redraw`` (a function that draws a new initial
+        population; given only when ``restarts`` > 0) the engine runs again on a new
+        population after each end reason in ``RESTART_REASONS`` (``_restart_stop``)."""
         gp = self.gomea_params
         reason: str | None = None
         engine: GomeaEngine | None = None
+        self._restarts = None  # NOT A PORT, server round 21 (set by the restart loop)
+        restart = {"index": 0}  # read by ``on_generation`` (server round 21)
         try:
             population: list[Individual] = list(seeded)
             for g in init.genotypes[len(seeded) :]:
@@ -1311,6 +1360,8 @@ class gomea_optimization(optimizer_base):
                 terminate_if_gte = self.opt_params.terminate_if_gte
 
                 def on_generation(record: dict, pop: list[Individual]) -> None:
+                    if redraw is not None:
+                        record["restart"] = restart["index"]  # server round 21 (absent when off)
                     if sink.path is None:
                         return  # no telemetry file: skip the diversity pass
                     best = engine.best_of(pop)
@@ -1329,43 +1380,100 @@ class gomea_optimization(optimizer_base):
                         **diversity,
                     )
 
-                engine = GomeaEngine(
-                    schema.domains,
-                    EngineParams(
-                        fos_mode=gp.fos,
-                        forced_improvement=gp.forced_improvement,
-                        skip_inactive=gp.skip_inactive,
-                        max_generations=gp.max_generations,
-                        stall_generations=gp.stall_generations,
-                        acceptance=gp.acceptance,
-                        fos_topk=gp.fos_topk,
-                        fos_topk_mode=gp.fos_topk_mode,
-                        knob_cap=gp.knob_cap,
-                        knob_select=gp.knob_select,
-                        knob_explore=gp.knob_explore,
-                        knob_rank0=gp.knob_rank0,
-                    ),
-                    ev,
-                    rng_var,
-                    rng_link,
-                    target=lambda s: s.get_score() >= terminate_if_gte,
-                    on_generation=on_generation,
-                    symbolize=self._symbolizer(schema),
-                    on_accept=oracle.keep if gp.deme_store == "accepted" else None,
-                    rng_knob=self._rng_knob,
-                    fitness=self._fitness(),
-                    mutate=self._mutator(schema, oracle, ev),
-                    distance=distance_fn(schema) if gp.fos == "np" else None,
-                    tune_elite=self._elite_tuner(schema, oracle, ev),
-                    rv_generation=self._rv_hook(schema, oracle, ev),
-                )
+                def make_engine() -> GomeaEngine:
+                    return GomeaEngine(
+                        schema.domains,
+                        EngineParams(
+                            fos_mode=gp.fos,
+                            forced_improvement=gp.forced_improvement,
+                            skip_inactive=gp.skip_inactive,
+                            max_generations=gp.max_generations,
+                            stall_generations=gp.stall_generations,
+                            acceptance=gp.acceptance,
+                            fos_topk=gp.fos_topk,
+                            fos_topk_mode=gp.fos_topk_mode,
+                            knob_cap=gp.knob_cap,
+                            knob_select=gp.knob_select,
+                            knob_explore=gp.knob_explore,
+                            knob_rank0=gp.knob_rank0,
+                        ),
+                        ev,
+                        rng_var,
+                        rng_link,
+                        target=lambda s: s.get_score() >= terminate_if_gte,
+                        on_generation=on_generation,
+                        symbolize=self._symbolizer(schema),
+                        on_accept=oracle.keep if gp.deme_store == "accepted" else None,
+                        rng_knob=self._rng_knob,
+                        fitness=self._fitness(),
+                        mutate=self._mutator(schema, oracle, ev),
+                        distance=distance_fn(schema) if gp.fos == "np" else None,
+                        tune_elite=self._elite_tuner(schema, oracle, ev),
+                        rv_generation=self._rv_hook(schema, oracle, ev),
+                    )
+
+                engine = make_engine()
                 reason = engine.run(population).termination_reason
+                if redraw is not None:
+                    # NOT A PORT, server round 21: new populations until the budget is used.
+                    results = [engine.last_result]
+                    runs = [{"start_requests": 0, "generations": engine.last_result.generations,
+                             "reason": reason}]
+                    self._restarts = {"count": 0, "limit": gp.restarts, "runs": runs}
+                    while (stop := self._restart_stop(reason, restart["index"], oracle)) is None:
+                        before = oracle.ledger.requests
+                        restart["index"] += 1
+                        new = redraw()
+                        extra = {}
+                        if gp.trace and sink.path is not None:
+                            extra["genotypes_sha256"] = init_digest(new.genotypes)
+                        sink.emit("restart", restart=restart["index"], after=reason,
+                                  requests=before, n=len(new.genotypes), **extra)
+                        population = []
+                        for g in new.genotypes:
+                            try:
+                                score = ev.evaluate(g)
+                            except BudgetExhausted as exc:
+                                reason = exc.reason
+                                break
+                            oracle.keep(g)
+                            population.append(Individual(g, score, ev.phenotype_key(g)))
+                        generations = 0
+                        if len(population) == len(new.genotypes):
+                            engine = make_engine()
+                            reason = engine.run(population).termination_reason
+                            results.append(engine.last_result)
+                            generations = engine.last_result.generations
+                        runs.append({"start_requests": before, "generations": generations,
+                                     "reason": reason})
+                        if oracle.ledger.requests == before:
+                            stop = "no_progress"
+                            break
+                    self._restarts.update(count=restart["index"], stop=stop)
+                    engine.last_result = EngineResult(
+                        population=results[-1].population,
+                        best=results[-1].best,
+                        generations=sum(r.generations for r in results),
+                        termination_reason=reason,
+                        history=[h for r in results for h in r.history],
+                    )
         except KeyboardInterrupt:
             self._finish(
                 deme, oracle, ev, schema, init, engine, "interrupted", init_s, t_start, sink
             )
             raise
         self._finish(deme, oracle, ev, schema, init, engine, reason, init_s, t_start, sink)
+
+    def _restart_stop(self, reason: str, done: int, oracle: EvaluationOracle) -> str | None:
+        """NOT A PORT, server round 21: why the restart loop stops after an engine run that
+        ended on ``reason``, with ``done`` restarts made, or ``None`` to restart: the reason
+        itself when it is not in ``RESTART_REASONS``, ``"limit"`` after ``restarts`` restarts,
+        and the oracle's budget reason when no budget is left."""
+        if reason not in RESTART_REASONS:
+            return reason
+        if done >= self.gomea_params.restarts:
+            return "limit"
+        return oracle.check()
 
     def _rv_stream(self) -> MT19937RandGen | None:
         """NOT A PORT, T3.2 (server round 16): the RV stream of this call (deme), or ``None``
@@ -1529,6 +1637,10 @@ class gomea_optimization(optimizer_base):
             # NOT A PORT, T3.2 (server round 16): the RV totals of this deme (absent when off;
             # None when the deme ended before the engine ran).
             self.last_result["rv"] = self._rv.record() if self._rv is not None else None
+        if self.gomea_params.restarts > 0:
+            # NOT A PORT, server round 21 (absent when off; None when the deme ended before
+            # the engine ran, or in the hybrid, which never restarts).
+            self.last_result["restarts"] = self._restarts
         if self.gomea_params.trace:
             # NOT A PORT, server round 16 (``--gomea-trace``; absent when off): the best-so-far
             # trace of the deme's raw score, [deme evaluation, raw score] pairs.

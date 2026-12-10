@@ -535,6 +535,20 @@ _GOMEA_OPTIONS = (
         "change. -a gomea only; needs --gomea-init sampler and --gomea-contin copy. "
         "Default step.",
     ),
+    # NOT A PORT, server round 21: restarts with a new population (off by default: a default
+    # run is unchanged).
+    (
+        "--gomea-restarts",
+        "gomea_restarts",
+        int,
+        0,
+        "NOT A PORT (server round 21): at most R restarts per deme. When GOMEA ends on "
+        "convergence, stagnation or its generation limit and budget is left, the deme "
+        "draws a new initial population of the same size from the same start rule and "
+        "runs GOMEA again; the deme's budget is shared. 0 = off. -a gomea only; not with "
+        "--gomea-rv-step, --const-opt-during, --gomea-knob-cap or --const-opt mutate. "
+        "Default 0.",
+    ),
     # Top-K FOS subsets per generation (off by default: a default run is
     # unchanged).
     (
@@ -972,6 +986,7 @@ def _gomea_params_from_args(args: argparse.Namespace) -> gomea_parameters:
     _check_round16(v, getattr(args, "opt_algo", None))
     _check_best_genes(v, getattr(args, "opt_algo", None))
     _check_contin_start(v, getattr(args, "opt_algo", None))
+    _check_restarts(v, getattr(args, "opt_algo", None))
     knob_explore = _check_knob_cap(v)
     return gomea_parameters(
         pop_size=v["gomea_pop_size"],
@@ -1028,6 +1043,8 @@ def _gomea_params_from_args(args: argparse.Namespace) -> gomea_parameters:
         const_opt_tolerance=v["const_opt_tolerance"],
         const_opt_move_share=v["const_opt_move_share"],
         const_opt_move_seed=getattr(args, "rand_seed", 0),
+        # NOT A PORT, server round 21: restarts with a new population
+        restarts=v["gomea_restarts"],
         # server round 6: read only by --gomea-pop-size dynamic
         hc_fraction_of_nn=getattr(args, "hc_frac_of_nn", 2.0),
         hc_max_nn_evals=getattr(args, "hc_max_nn", 20000),
@@ -1190,6 +1207,17 @@ def _check_contin_start(v: dict, opt_algo: str | None) -> None:
             raise ValueError(
                 f"--gomea-contin-start wide needs --gomea-contin copy, got {v['gomea_contin']}"
             )
+
+
+def _check_restarts(v: dict, opt_algo: str | None) -> None:
+    """NOT A PORT, server round 21: validate `--gomea-restarts`. Only `-a gomea` draws a new
+    population (`hc_gomea_optimization` seeds its population from the hill climber's deme);
+    `gomea_parameters` refuses the options it does not support."""
+    r = v["gomea_restarts"]
+    if r < 0:
+        raise ValueError(f"--gomea-restarts must be >= 0 (0 = off), got {r}")
+    if r > 0 and opt_algo != "gomea":
+        raise ValueError(f"--gomea-restarts needs -a gomea, got -a {opt_algo}")
 
 
 def _check_knob_cap(v: dict) -> int | None:
