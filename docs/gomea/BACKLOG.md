@@ -955,6 +955,12 @@ is started or approved.
    start D1 yet: "Don't start D1 yet. Specially if it uses more memory as memory is busy right
    now." D1–D3 are agent-written. D1 ran on 2026-11-26 (the user: "run the full D1 but keep memory
    low"; result below). D2 and D3 are not started.
+   * **Closed (the user, 2026-12-10): "close 15.4 and do the mechanism check. I want to know why it
+     is failing."** Server round 19 (`SERVER-ROUND19-FINDINGS.md`): new contin values during a deme
+     (TLS-STEP, TLS-MUT, and the tolerance arms) tie BASE-TLS on test and training error at 20,000
+     and 100,000. With round 18 (HC makes new values and also ties), this item gives no gain. The
+     mechanism check of round 19 (amendment A1) still runs, to find the reason. D2, D3 and TLS-POP
+     are not planned.
    * **The facts (code):** a contin knob is centered on the exemplar's constant, with step size 1.0,
      expansion 2.0 and depth 5 (`build_knobs.py`, `knobs.py`, `field_set.contin_stepper`). So each
      constant gene has 63 values on an uneven grid: a range of ±31 and a finest step of about 0.06
@@ -1212,6 +1218,54 @@ is started or approved.
      * **Secondary and descriptive:** per data set ratios (Yacht expected to gain most), training
        NMSE, size, CPU, polish evaluations and their share of the budget.
 
+## 16. Library learning across demes and runs (the user, 2026-12-10)
+
+**Status: a promising direction (the user, 2026-12-10: "put this in the backlog. It is a promising
+direction to pursue."). Not designed, not started.**
+
+* **Origin:** the agent listed it as one of several domain-independent candidates that are not from
+  our earlier literature searches (2026-12-10). The user selected it ("I only like the library
+  learning across runs idea"). The agent named related work from its general knowledge, **not
+  checked in this session**: DreamCoder (Ellis et al.), Stitch (Bowers et al.), Run-Transferable
+  Libraries (Ryan, Keijzer and Cattolico), module acquisition in GP (Angeline and Pollack), and
+  automatically defined functions (Koza). A literature check comes before any design.
+* **Why it fits the user's rule:** it works on program structure only. It needs no target per
+  case, no inverse and no side-effect-free code, so it can work in the action domain (for example a
+  routine such as `and_seq(turn_left, move)`). This is the agent's reasoning, not a result.
+* **The mechanism (general form):**
+  1. Collect a corpus of good programs (earlier demes, or earlier runs).
+  2. Find repeated sub-programs, also patterns with holes that become arguments
+     (`if_food_ahead(move, ?)`).
+  3. Score each candidate by compression (minimum description length): how much shorter the corpus
+     becomes when it is rewritten with the candidate.
+  4. Add the best candidates to the vocabulary as new primitives. Knob building can then insert
+     them like any other primitive. The body is fixed, the call can go anywhere, and a program that
+     uses it is shorter.
+* **Relation to linkage learning:** both find building blocks. Linkage learns which knob positions
+  to vary together inside one deme and is then gone. A library entry keeps connected nodes together
+  as one movable unit and stays across demes, runs or problems. It does not capture interactions
+  between distant nodes.
+* **Typed operators for representation building (the user, 2026-12-10):** "add the concept of
+  defining an operator so they can be used for later representation building in MOSES where we can
+  reuse building blocks of a given problem using the type system as a guiding principle". So a
+  library entry becomes a new operator with a type signature (its holes give the argument types;
+  its root gives the return type). Knob building then offers it where the types fit, as it does
+  for the built-in operators. The MOSES type tree (for example boolean, contin, action_result)
+  decides where the operator may go and what it may take. Related work to check (agent, not
+  checked): strongly typed GP (Montana), grammar-guided GP, typed abstraction learning
+  (DreamCoder). The survey of 2026-12-10 covers this part.
+* **Open design question (the user decides):** where the library comes from:
+  (a) across the demes of one run (closest to MOSES; can help on a single problem), or
+  (b) across runs of related problems (stronger transfer; needs a set of related problems, for
+  example easy and hard ant trails).
+* **Known risks (agent):** library bloat (each primitive adds knobs, so demes grow); no gain when
+  the problems share no structure; the MOSES reduct rules do not know the new primitives (expand
+  them before reduction); how to count program size (with calls or expanded).
+* **Prerequisite for the action domain:** an action problem in pyMoses (the ant problem of classic
+  MOSES, `OpenCog/Moses/examples/example-ant`); not in pyMoses yet.
+* **Next step when the user starts it:** a literature check, then a feasibility note (what exists in
+  pyMoses, what is new, the effort), then the user decides.
+
 ## 8. Future directions from the literature search (2026-11-06)
 
 Source: the literature search of 2026-11-06 (`docs/gomea/LITERATURE-2026-11-06.md`). Start only after rounds 6 to 8 give a
@@ -1267,9 +1321,17 @@ stable conclusion (user). Order: tier 1 first, then tier 2. Citation counts are 
 5. **B1. GP-RV-GOMEA** (Koch et al., PPSN 2024, DOI 10.1007/978-3-031-70055-2_15): real-valued
    GOMEA on the constants of the whole population, together with the structure. Blocker: our
    contin knobs are discrete steps.
-6. **B2. Semantic backpropagation with a subtree library** (Pawlak et al., TEVC 2015; with linear
+6. **[Rejected as a MOSES operator (the user, 2026-12-10): not domain independent; see below.]**
+   **B2. Semantic backpropagation with a subtree library** (Pawlak et al., TEVC 2015; with linear
    scaling, Virgolin et al., GECCO 2019): a new knob type that puts in the library subtree closest
    to the output a node should give.
+   * **Rejected (the user, 2026-12-10):** "let's drop SB as a MOSES operator because we don't want an
+     optimization target that won't work with general program evolution which is the target of the
+     action domain in the future. If it can't be domain independent then we don't need this type of
+     implementation." Reason: SB needs a target output for each case and subtrees with no side
+     effects, so it does not work in the action domain. Measured support: with 15–63 nodes, GP-RDO was
+     worse than GP-GOMEA on almost all datasets (Virgolin et al., Evolutionary Computation, section 8).
+     SB stays only as a competitor in server round 20 (GP-RDO, the authors' C++ code).
 7. **B4-split. LM on the inner constants of each term, then least squares for the term weights
    (user, 2026-11-06).** Basis: Aldeia and de França, GECCO 2022 Companion, DOI
    10.1145/3520304.3533987, and Aldeia's thesis (arXiv 2512.01682, chapter 3). With two inner

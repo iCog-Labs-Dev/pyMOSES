@@ -897,3 +897,12 @@ user confirms it.
   recommendation" (fix F1, F2, F4 and F8; F3 answered by the local smoke; leave the other nits).
   A1 records the value-0 rule of both moves (decoded value, not code) and defers the mechanism
   check to local re-runs with `--gomea-log-best-genes 1` after the round.
+* **Round 19 findings (2026-12-10):** `SERVER-ROUND19-FINDINGS.md`. The user: "close 15.4 and do the
+  mechanism check. I want to know why it is failing." Backlog 15.4 is closed. The mechanism check
+  (amendment A1) runs locally: BASE-TLS and the four 20,000 arms on Yac, Tow and EnH, splits 81-90,
+  with `--gomea-log-best-genes 1` (150 runs, the agent's choice of all 10 splits per data set).
+* **SB as a MOSES operator rejected (2026-12-10):** backlog B2, roadmap T3.3. The user: "let's drop SB
+  as a MOSES operator because we don't want an optimization target that won't work with general
+  program evolution which is the target of the action domain in the future. If it can't be domain
+  independent then we don't need this type of implementation." The SB competitor arms of round 20
+  stay (the user's earlier request).
