@@ -1,0 +1,67 @@
+{
+  "name": "sb-ls",
+  "datasets_dir": "../gomea-results/phase1bn/datasets",
+  "datasets": [
+    "Air",
+    "Con",
+    "EnC",
+    "EnH",
+    "Tow",
+    "Yac"
+  ],
+  "splits": [
+    81,
+    82,
+    83,
+    84,
+    85,
+    86,
+    87,
+    88,
+    89,
+    90
+  ],
+  "wall_cap_s": 36000,
+  "mem_limit_mb": 16384,
+  "arms": {
+    "SB-LS": {
+      "binary": "../gomea-results/phase1bn/gpgomea-build/gpgomea",
+      "binary_sha256": "96d5c8cc572e0d235c0444c80352c11f477117bfe03d2759c15daf9015eb323d",
+      "train": "train",
+      "standardize_target": true,
+      "progress": true,
+      "argv": [
+        "--functions",
+        "+_-_*_aq",
+        "--erc",
+        "--popsize",
+        "500",
+        "--initmaxtreeheight",
+        "6",
+        "--maxtreeheight",
+        "12",
+        "--maxsize",
+        "500",
+        "--tournament",
+        "4",
+        "--elitism",
+        "1",
+        "--subcross",
+        "0",
+        "--submut",
+        "0",
+        "--sbrdo",
+        "1.0",
+        "--unifdepthvar",
+        "--sblibtype",
+        "p_12_9999_l_n",
+        "--linearscaling",
+        "--caching",
+        "--evaluations",
+        "20000",
+        "--generations",
+        "-1"
+      ]
+    }
+  }
+}
