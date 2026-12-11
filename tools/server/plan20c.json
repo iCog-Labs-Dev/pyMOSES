@@ -1,6 +1,6 @@
 {
   "name": "server-round20c-2026-12",
-  "description": "The third plan of round 20 (SERVER-ROUND20-PREREGISTRATION.md; it starts by itself when round20b ends): phase 1bp with the full config (configs/gomea/phase1bp). The runner keeps the 270 GP-GOMEA runs of round20b (the same result directories) and runs the SB arms after them: SB-LS (20,000 evaluations, 7 datasets) and SB-LS-100K (100,000, 6 datasets), 130 runs in four memory classes, one manifest at a time, each with its own per-run limit and W (gp-sb1-small.json, gp-sb2-small-100K.json, gp-sb3-Air.json, gp-sb4-Tow.json). The limits are those of amendment A1. The report covers all 400 runs and their round 16 partners. Agent estimate before the probe: 38-143 CPU-h, about 15-63 h (low confidence; Tow at 100,000 is the main unknown).",
+  "description": "The third plan of round 20 (SERVER-ROUND20-PREREGISTRATION.md; it starts by itself when round20b ends): phase 1bp with the full config (configs/gomea/phase1bp). The runner keeps the 270 GP-GOMEA runs of round20b (the same result directories) and runs the SB arms after them: SB-LS (20,000 evaluations, 7 datasets) and SB-LS-100K (100,000, 6 datasets), 130 runs in four memory classes, one manifest at a time, each with its own per-run limit and W (gp-sb1-small.json, gp-sb2-small-100K.json, gp-sb3-Air.json, gp-sb4-Tow.json). The limits, W and wall caps of the 4 SB manifests are those of the A1 step of round20 (amendment A0): limits_from reads {results}/server-run20/a1-limits.json, and the step runs a copy of configs/gomea/phase1bp in {state}/phase1bp-limits with only mem_limit_mb and wall_cap_s changed; without that file the provisional values below stay (logged). The report covers all 400 runs and their round 16 partners. It chains to round21 (plan21.json, which requires plan-done:round20c; DONE is written before the chain starts it). Agent estimate before the probe: 38-143 CPU-h, about 15-63 h (low confidence; Tow at 100,000 is the main unknown).",
   "state_dir": "server-run20c",
   "steps": [
     {
@@ -21,7 +21,9 @@
         "gp-sb2-small-100K.json": 8192,
         "gp-sb3-Air.json": 16384,
         "gp-sb4-Tow.json": 24576
-      }
+      },
+      "limits_from": "{results}/server-run20/a1-limits.json"
     }
-  ]
+  ],
+  "then": "round21"
 }

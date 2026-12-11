@@ -5,8 +5,9 @@ Phase 1bp: the authors' C++ code base (GP-GOMEA 750220c with the exact evaluatio
 1bn, built by setup.sh step 6b) against BASE-TLS of round 16 (../gomea-results/phase1bk/), on the
 7 datasets of rounds 16 to 19 (the 100,000 arms without Dow), splits 81-90: GP-GOMEA (GPG-20K,
 GPG-SIZE, GPG-100K, GPG-CPU; 270 runs) and SB (SB-LS, SB-LS-100K; 130 runs). Three plans:
-round20 (the probe, then S0; it stops), round20b (a limited S0, then the GP-GOMEA manifests;
-it chains to round20c), round20c (the full config: the SB manifests run). The smoke plan runs
+round20 (the probe, then S0 and the A1 step; amendment A0: it chains to round20b), round20b (a
+limited S0, then the GP-GOMEA manifests; it chains to round20c), round20c (the full config: the
+SB manifests run with the A1 limits; it chains to round21). The smoke plan runs
 all of it in miniature on OLD splits 1 and 2. The design is in tests/gomea/round20_design.py."""
 
 import json
@@ -301,18 +302,20 @@ def test_the_specs_pass_the_report_checks():
 # ---- the plans
 
 
-def test_the_probe_plan_stops():
-    """Decision 2a: the probe is the first step, then S0, and the plan STOPS (no "then")."""
+def test_the_probe_plan_runs_a1_and_chains_to_round20b():
+    """Decision 2a: the probe is the first step, then S0. Amendment A0 (2026-12-11) replaces the
+    stop: the A1 step (round20_a1.py) follows S0, and the plan chains to round20b."""
     p = load(SERVER / "plan20.json")
-    assert p["state_dir"] == "server-run20" and "then" not in p
-    probe, check, s0 = p["steps"]
+    assert p["state_dir"] == "server-run20" and p["then"] == "round20b"
+    probe, check, s0, a1 = p["steps"]
+    assert a1["id"] == "a1" and a1["type"] == "choice"
     assert check == design.rdodiag_step("phase1bp-probe", "rdodiag-check")
     assert check["argv"][2] == "{results}/phase1bp-probe/" + design.probe_manifest(
         "gp-sb-diag.json")["name"]
     assert probe["id"] == "probe" and probe["phase"] == "phase1bp-probe"
     assert probe["requires"] == design.PROBE_REQUIRES and "config_dir" not in probe
     assert s0 == {"id": "S0", "type": "check", "pytest": {}, "repro": {}}
-    assert "STOPS" in p["description"]
+    assert "STOPS" not in p["description"] and "round20b" in p["description"]
 
 
 def test_round20b_runs_the_gpg_arms_then_chains_to_round20c():
@@ -326,7 +329,7 @@ def test_round20b_runs_the_gpg_arms_then_chains_to_round20c():
     assert step["config_dir"] == "{repo}/configs/gomea/phase1bp-gpg"
     assert step["requires"] == design.REQUIRES
     c = load(SERVER / "plan20c.json")
-    assert c["state_dir"] == "server-run20c" and "then" not in c
+    assert c["state_dir"] == "server-run20c" and c["then"] == "round21"  # amendment A0
     (full,) = c["steps"]
     assert full["phase"] == "phase1bp" and "config_dir" not in full
     assert full["requires"] == design.REQUIRES
@@ -384,17 +387,23 @@ def test_the_partner_requirements_name_the_partner_directories_of_the_spec():
         assert n == (26 if "smoke" in plan else 130)
 
 
-def test_no_plan_chains_to_round20_or_round20b():
-    """The user starts round20, and round20b after the amendment, by hand."""
+def test_only_the_round20_chain_chains_to_its_plans():
+    """Amendment A0 (2026-12-11): round20 -> round20b -> round20c -> round21, and no other plan
+    names one of them."""
+    want = {"plan20.json": "round20b", "plan20b.json": "round20c", "plan20c.json": "round21"}
     for f in SERVER.glob("plan*.json"):
-        assert load(f).get("then") not in ("round20", "smoke20", "round20b"), f
+        t = load(f).get("then")
+        if f.name in want:
+            assert t == want[f.name], f
+        else:
+            assert t not in ("round20", "smoke20", "round20b", "round20c", "round21"), f
 
 
 @pytest.mark.parametrize("name, plan, forward", [
-    ("round20", "plan20.json", ["plan20.json"]),
+    ("round20", "plan20.json", ["plan20.json", "plan20b.json", "plan20c.json", "plan21.json"]),
     ("smoke20", "plan20-smoke.json", ["plan20-smoke.json"]),
-    ("round20b", "plan20b.json", ["plan20b.json", "plan20c.json"]),
-    ("round20c", "plan20c.json", ["plan20c.json"])])
+    ("round20b", "plan20b.json", ["plan20b.json", "plan20c.json", "plan21.json"]),
+    ("round20c", "plan20c.json", ["plan20c.json", "plan21.json"])])
 def test_plan_names_resolve(name, plan, forward):
     r = subprocess.run(
         ["bash", "-c", f'source tools/server/_common.sh --plan {name}; echo "$PLAN"'],

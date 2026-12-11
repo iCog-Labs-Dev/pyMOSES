@@ -1,6 +1,6 @@
 {
   "name": "server-round20b-2026-12",
-  "description": "The second plan of round 20 (SERVER-ROUND20-PREREGISTRATION.md). Start it by hand only after the user approves amendment A1 (the probe values). A limited S0 (the round 20 tests; no repro check), then phase 1bp with the GP-GOMEA manifests only (configs/gomea/phase1bp-gpg: the full spec and gp.json, gp-100K.json and gp-CPU.json; GPG-20K, GPG-SIZE, GPG-100K and GPG-CPU; 270 runs; an interim report). It chains to round20c. Agent estimate: about 2 h (the pre-registration, \"Memory and time\").",
+  "description": "The second plan of round 20 (SERVER-ROUND20-PREREGISTRATION.md). round20 starts it at its end (the chain; amendment A0). A limited S0 (the round 20 tests; no repro check), then phase 1bp with the GP-GOMEA manifests only (configs/gomea/phase1bp-gpg: the full spec and gp.json, gp-100K.json and gp-CPU.json; GPG-20K, GPG-SIZE, GPG-100K and GPG-CPU; 270 runs; an interim report). It chains to round20c. Agent estimate: about 2 h (the pre-registration, \"Memory and time\").",
   "state_dir": "server-run20b",
   "steps": [
     {

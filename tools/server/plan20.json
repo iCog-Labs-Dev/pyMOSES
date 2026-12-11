@@ -1,6 +1,6 @@
 {
   "name": "server-round20-2026-12",
-  "description": "SERVER-ROUND20-PREREGISTRATION.md, the first plan of three (the probe plan). Do not start it before the user approves the pre-registration. The first step is the probe (configs/gomea/phase1bp-probe): the GP-GOMEA pilot (Con and Yac, old split 1: GPG-20K, GPG-SIZE, GPG-100K, GPG-CPU; Tow, old split 1: GPG-CPU), the D1 runs (SB-LS on the diagnostic build of setup.sh step 6c and on the build of step 6b, Con and Yac, old split 1) and the SB memory probe (SB-LS on Tow and Air, split 81, 20,000 evaluations, 24,576 MB for each run, W 2). Then the D1 check (tools/server/rdodiag_compare.py: the same program and evaluation count with both builds; a failure is flagged, not fatal). Then S0. Then the plan STOPS: it has no \"then\". The agent writes amendment A1 (the per-run limits, the workers and the wall caps of the SB manifests) from the bundle, and the user approves it. Then the user starts round20b by hand. Agent estimate: about 2.5 h (the pre-registration, \"Memory and time\").",
+  "description": "SERVER-ROUND20-PREREGISTRATION.md (approved by the user, 2026-12-11; amendment A0), the first plan of four in one chain: round20, round20b, round20c, round21. The first step is the probe (configs/gomea/phase1bp-probe): the GP-GOMEA pilot (Con and Yac, old split 1: GPG-20K, GPG-SIZE, GPG-100K, GPG-CPU; Tow, old split 1: GPG-CPU), the D1 runs (SB-LS on the diagnostic build of setup.sh step 6c and on the build of step 6b, Con and Yac, old split 1) and the SB memory probe (SB-LS on Tow and Air, split 81, 20,000 evaluations, 24,576 MB for each run, W 2). Then the D1 check (tools/server/rdodiag_compare.py: the same program and evaluation count with both builds; a failure is flagged, not fatal). Then S0. Then the A1 step (tools/server/round20_a1.py, amendment A0): it applies the A1 rules to the probe results by code, records the gate items in {state}/a1.json and writes {state}/a1-limits.json (the per-run limits, W and wall caps of the 4 SB manifests), which round20c reads. It reads no NMSE. A gate failure or a failed step does not stop the chain. Then the plan chains to round20b (no human step). Agent estimate: about 2.5 h (the pre-registration, \"Memory and time\").",
   "state_dir": "server-run20",
   "steps": [
     {
@@ -39,6 +39,20 @@
       "type": "check",
       "pytest": {},
       "repro": {}
+    },
+    {
+      "id": "a1",
+      "type": "choice",
+      "argv": [
+        ".venv/bin/python",
+        "tools/server/round20_a1.py",
+        "--results",
+        "{results}",
+        "--state",
+        "{state}"
+      ],
+      "record": "{state}/a1.json"
     }
-  ]
+  ],
+  "then": "round20b"
 }
