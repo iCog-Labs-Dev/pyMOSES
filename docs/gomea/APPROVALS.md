@@ -951,3 +951,14 @@ user confirms it.
   needs Holm p < 0.025, G ≤ 0.9 or G ≥ 1.111, and the sign of HL that agrees with the
   signed-rank statistic. HL not finite gives "undecided". The report gives the failed runs of
   each arm. The same rule applies to S1 and S3. No result of round 21 existed.
+* **Round 21 amendment A1 revised (2026-12-11), origin: review findings R1 and R2, approved by
+  the user:** the HL rule above (commit `75a530e`) is replaced before any result. Review R1: HL
+  near the median edge overflowed, or gave a verdict from failed runs. Review R2: HL = 0 at about
+  71 % tied pairs (phase 1h had 68 %), so no verdict was possible. The new rule: the signed-rank
+  test keeps "failed run = infinitely bad"; G = exp(mean d) over the pairs where both sides
+  finished; a verdict needs Holm p < 0.025, G ≤ 0.9 or G ≥ 1.111, and the sign of that mean
+  equal to the direction of the signed-rank statistic (else "tie"). "Undecided", with a note,
+  when more than 25 % of the pairs have a failed run or no pair finished. The report gives the
+  failed runs of each arm and the finished pairs. The same rule applies to S1 and S3. The band
+  changed from 1.1 (the pre-registration before A1) to 1.111 (= 1/0.9), so that it is symmetric.
+  No result of round 21 existed.

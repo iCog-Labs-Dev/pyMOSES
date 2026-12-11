@@ -367,7 +367,8 @@ def test_verdict_rule_and_extension(tmp_path, monkeypatch):
     assert v2["extend"] == []
 
 
-# ---- amendment A1 (review F1): G = exp(HL), the sign check, failed runs per arm
+# ---- amendment A1 (2026-12-11; reviews F1, R1, R2): G = exp(mean d) over the finished pairs,
+# the sign check, "undecided" above 25 % pairs with a failed run, failed runs per arm
 
 
 def _idx(problem, errors):
@@ -379,27 +380,43 @@ def _idx(problem, errors):
 
 
 GROW = {"LTB-N1024": 1, "RT-N1024": 3, "LTB-N16": 3, "RT-N16": 3}  # d = log(2/4) on maj5
+CAN = {"maj5": True, "mux11": True, "Con": False}
 
 
-def test_hodges_lehmann_equals_a_hand_computation():
-    # Walsh averages of [1, 2, 4]: 1, 1.5, 2.5, 2, 3, 4 -> median (2 + 2.5) / 2
-    assert rr.hodges_lehmann([1.0, 2.0, 4.0]) == 2.25
-    # [0, 0, 3, -1]: 0 0 1.5 -0.5 0 1.5 -0.5 3 1 -1 -> sorted -1 -.5 -.5 0 0 0 1 1.5 1.5 3
-    assert rr.hodges_lehmann([0.0, 0.0, 3.0, -1.0]) == 0.0
-    assert math.isclose(rr.geo([1.0, 2.0, 4.0]), math.exp(2.25))
-    assert math.isnan(rr.hodges_lehmann([]))
+def _con(d):
+    """Con errors (e~ = e) with d = d; d = +-inf: LT-B or RT at N = 1,024 failed."""
+    if d == math.inf:
+        return {"LTB-N1024": math.inf, "RT-N1024": 1.0, "LTB-N16": 1.0, "RT-N16": 1.0}
+    if d == -math.inf:
+        return {"LTB-N1024": 1.0, "RT-N1024": math.inf, "LTB-N16": 1.0, "RT-N16": 1.0}
+    return {"LTB-N1024": math.exp(d), "RT-N1024": 1.0, "LTB-N16": 1.0, "RT-N16": 1.0}
+
+
+def _prim(problem, errors):
+    rows = rr.primary(_idx(problem, errors), 1, None, CAN)
+    return {x["problem"]: x for x in rows}[problem]
+
+
+def test_effect_equals_a_hand_computation():
+    e = rr.effect([1.0, 2.0, 3.0, rr.BIG], [True, True, True, False])  # 1 of 4 = 25 %
+    assert e["mean_d_finished"] == 2.0 and math.isclose(e["G"], math.exp(2.0))
+    assert (e["finished_pairs"], e["failed_pairs"], e["note"]) == (3, 1, "")
+    e = rr.effect([1.0, 2.0, -rr.BIG], [True, True, False])  # 1 of 3 > 25 %
+    assert math.isclose(e["G"], math.exp(1.5))
+    assert e["note"] == "1 of 3 pairs (33.3 %) have a failed run; more than 25 %"
+    e = rr.effect([], [])
+    assert math.isnan(e["G"]) and e["note"] == "no pairs"
 
 
 def test_one_failed_run_of_40_does_not_invert_the_verdict():
     """Review F1: 39 pairs grow, LT-B at N = 1,024 fails in one pair. Before A1: G = 1e304,
-    "shrinks". After A1: G = exp(HL) = 0.5, "grows"."""
+    "shrinks". After A1: G = exp(mean d of the 39 finished pairs) = 0.5, "grows"."""
     errors = [dict(GROW) for _ in range(40)]
     errors[7]["LTB-N1024"] = math.inf
-    rows = rr.primary(_idx("maj5", errors), 1, None,
-                      {"maj5": True, "mux11": True, "Con": False})
-    r = {x["problem"]: x for x in rows}["maj5"]
+    r = _prim("maj5", errors)
     assert (r["lower"], r["higher"]) == (39, 1)
-    assert math.isclose(r["HL"], math.log(0.5)) and math.isclose(r["G"], 0.5)
+    assert (r["finished_pairs"], r["failed_pairs"]) == (39, 1)
+    assert math.isclose(r["mean_d_finished"], math.log(0.5)) and math.isclose(r["G"], 0.5)
     assert r["sign"] == -1 and r["holm_p"] < rr.ALPHA
     assert r["verdict"] == "grows"
     assert r["failed_runs"] == "LTB-N1024:1 RT-N1024:0 LTB-N16:0 RT-N16:0"
@@ -414,37 +431,111 @@ def test_the_full_report_with_one_failed_run_gives_grows(tmp_path):
     v = json.loads((out / "verdict.json").read_text())
     assert v["failed"] == 1 and v["primary"]["maj5"] == "grows"
     assert v["primary_failed_runs"]["maj5"] == "LTB-N1024:1 RT-N1024:0 LTB-N16:0 RT-N16:0"
+    assert v["primary_finished_pairs"]["maj5"] == "39 of 40"
+    assert v["secondary_S1_finished_pairs"]["maj5:N1024"] == "39 of 40"
     prim = {r["problem"]: r for r in _csv(out / "primary.csv")}
     assert math.isclose(float(prim["maj5"]["G"]), 0.5)
     assert (prim["maj5"]["lower"], prim["maj5"]["higher"]) == ("39", "1")
+    assert prim["maj5"]["finished_pairs"] == "39"
+    assert "HL" not in prim["maj5"]
+
+
+@pytest.mark.parametrize("failed_side", [math.inf, -math.inf])
+def test_review_r1_6_of_20_failed_gives_undecided_and_no_crash(failed_side):
+    """Review R1: n = 20, k = 6 pairs with a failed run on one side (both signs). The HL rule
+    crashed (OverflowError). Now: G from the 14 finished pairs, 30 % failed: "undecided"."""
+    errors = [_con(math.log(0.5)) for _ in range(14)] + [_con(failed_side) for _ in range(6)]
+    r = _prim("Con", errors)
+    assert (r["finished_pairs"], r["failed_pairs"]) == (14, 6)
+    assert math.isclose(r["G"], 0.5)
+    assert r["verdict"] == "undecided"
+    assert r["note"] == "6 of 20 pairs (30.0 %) have a failed run; more than 25 %"
+
+
+def test_review_r1_verdict_does_not_come_from_failed_runs():
+    """Review R1: d = [-1]*13 + [3] + [-BIG]*6 gave HL = -2.5e11, G = 0.0 and "grows"."""
+    errors = [_con(-1.0) for _ in range(13)] + [_con(3.0)] + [_con(-math.inf) for _ in range(6)]
+    r = _prim("Con", errors)
+    assert math.isclose(r["mean_d_finished"], (-13 + 3) / 14)
+    assert 0 < r["G"] < 1 and r["verdict"] == "undecided"
+    ds = [-1.0] * 13 + [3.0] + [-rr.BIG] * 6
+    e = rr.effect(ds, [True] * 14 + [False] * 6)
+    assert math.isclose(e["G"], math.exp(-10 / 14)) and e["note"]
+    # S1 at N = 1,024 and S3 (RT) have the same 6 failed runs: also undecided / a note
+    s1 = {(x["problem"], x["n"]): x for x in rr.secondary(_idx("Con", errors))
+          if x["family"] == "S1"}
+    assert s1[("Con", 1024)]["verdict"] == "undecided"
+    s3 = {(x["problem"], x["fos"]): x for x in rr.descriptive(_idx("Con", errors))}
+    assert s3[("Con", "RT")]["note"] and s3[("Con", "LTB")]["note"] == ""
+
+
+def test_review_r2_many_ties_still_allow_a_verdict():
+    """Review R2: 40 pairs, 29 ties, the 11 others all d = log 0.5. HL was 0 (forced "tie").
+    Now G = exp(11 log 0.5 / 40) = 0.826 and the verdict is "grows"."""
+    tie = {"LTB-N1024": 3, "RT-N1024": 3, "LTB-N16": 3, "RT-N16": 3}
+    errors = [dict(tie) for _ in range(29)] + [dict(GROW) for _ in range(11)]
+    r = _prim("maj5", errors)
+    assert (r["ties"], r["lower"], r["median_d"]) == (29, 11, 0.0)
+    assert math.isclose(r["G"], 0.5 ** (11 / 40)) and r["G"] <= 0.9
+    assert r["holm_p"] < rr.ALPHA and r["sign"] == -1
+    assert r["verdict"] == "grows"
+
+
+def test_exactly_25_percent_failed_is_not_undecided():
+    errors = [dict(GROW) for _ in range(40)]
+    for i in range(10):  # RT at N = 1,024 fails: d = -BIG, the same direction as the others
+        errors[i]["RT-N1024"] = math.inf
+    r = _prim("maj5", errors)
+    assert r["failed_pairs"] == 10 and r["note"] == "" and r["verdict"] == "grows"
+    errors[10]["RT-N1024"] = math.inf  # 11 of 40 = 27.5 %
+    r = _prim("maj5", errors)
+    assert r["failed_pairs"] == 11 and r["verdict"] == "undecided"
+    assert r["note"] == "11 of 40 pairs (27.5 %) have a failed run; more than 25 %"
 
 
 def test_most_runs_failed_gives_undecided():
     errors = [dict(GROW) for _ in range(40)]
     for i in range(30):
         errors[i]["LTB-N1024"] = math.inf
-    rows = rr.primary(_idx("maj5", errors), 1, None,
-                      {"maj5": True, "mux11": True, "Con": False})
-    r = {x["problem"]: x for x in rows}["maj5"]
-    assert r["HL"] == math.inf and math.isnan(r["G"])
-    assert r["verdict"] == "undecided"
-    assert r["note"] == "HL is not finite: 30 of 40 pairs have a failed run on one side"
+    r = _prim("maj5", errors)
+    assert math.isclose(r["G"], 0.5) and r["verdict"] == "undecided"
+    assert r["note"] == "30 of 40 pairs (75.0 %) have a failed run; more than 25 %"
     assert r["failed_runs"].startswith("LTB-N1024:30 ")
     # S1 at N = 1,024 has the same failed runs: also undecided
     s1 = {(x["problem"], x["n"]): x for x in rr.secondary(_idx("maj5", errors))
           if x["family"] == "S1"}
     assert s1[("maj5", 1024)]["verdict"] == "undecided"
     s3 = {(x["problem"], x["fos"]): x for x in rr.descriptive(_idx("maj5", errors))}
-    assert math.isnan(s3[("maj5", "LTB")]["G_1024_over_16"])
+    assert s3[("maj5", "LTB")]["note"] and s3[("maj5", "LTB")]["failed_pairs"] == 30
+
+
+def test_no_pair_finished_gives_undecided():
+    errors = [dict(GROW, **{"LTB-N1024": math.inf}) for _ in range(40)]
+    r = _prim("maj5", errors)
+    assert r["finished_pairs"] == 0 and math.isnan(r["G"]) and r["verdict"] == "undecided"
+    assert r["note"] == "no pair finished on both sides (40 of 40 pairs have a failed run)"
+    # both N = 1,024 arms failed: d = 0, but the pair did not finish (review R4 gave "tie")
+    errors = [dict(GROW, **{"LTB-N1024": math.inf, "RT-N1024": math.inf}) for _ in range(40)]
+    r = _prim("maj5", errors)
+    assert r["ties"] == 40 and r["finished_pairs"] == 0 and r["verdict"] == "undecided"
+
+
+def test_sign_mismatch_gives_tie():
+    """mean d of the finished pairs < 0 (G = 0.80), but the signed-rank statistic points up."""
+    errors = [_con(0.1) for _ in range(30)] + [_con(-5.0) for _ in range(2)]
+    r = _prim("Con", errors)
+    assert r["G"] <= 0.9 and r["sign"] == 1 and r["holm_p"] < rr.ALPHA
+    assert r["note"] == "" and r["verdict"] == "tie"
 
 
 def test_the_band_and_the_sign_check():
     assert rr.rule(0.01, 1.105, "grows", "shrinks", False, 1) == "tie"  # 1.1 <= G < 1.111
     assert rr.rule(0.01, 1.111, "grows", "shrinks", False, 1) == "shrinks"
     assert rr.rule(0.01, 0.9, "grows", "shrinks", False, -1) == "grows"
-    # HL and the signed-rank statistic point in different directions: no verdict
+    # mean d and the signed-rank statistic point in different directions: no verdict
     assert rr.rule(0.01, 0.5, "grows", "shrinks", False, 1) == "tie"
     assert rr.rule(0.01, 2.0, "grows", "shrinks", False, -1) == "tie"
     assert rr.rule(0.01, math.nan, "grows", "shrinks", True, -1) == "undecided"
+    assert rr.rule(0.01, 0.5, "grows", "shrinks", True, -1, undecided=True) == "undecided"
     assert rr.direction([-1.0, 2.0, 3.0]) == 1 and rr.direction([0.0, -1.0]) == -1
     assert rr.direction([-1.0, -2.0, 3.0]) == 0 and rr.direction([]) == 0

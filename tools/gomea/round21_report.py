@@ -18,15 +18,17 @@ RES/<phase>/<name>) and writes into OUT:
 * `primary.csv`: the interaction d = log(e~(LTB-N1024) / e~(RT-N1024)) - log(e~(LTB-N16) /
   e~(RT-N16)) per pair (e~ = wrong rows + 1 for Boolean, the training NMSE of the best
   training-score program, `first_train_nmse`, for Con); the paired Wilcoxon signed-rank test
-  (`benchmarks.gomea.stats`), Holm across the 3 problems, G = exp(HL) with HL the
-  Hodges-Lehmann estimate of d (amendment A1), the verdict ("grows": Holm p < 0.025, G <= 0.9
-  and the signed-rank statistic also points down; "shrinks": Holm p < 0.025, G >= 1.111 and the
-  statistic points up; "undecided" when HL is not finite; "extend" at stage 1 when
-  0.025 <= Holm p < 0.25; else "tie"), the failed runs of each arm.
+  (`benchmarks.gomea.stats`), Holm across the 3 problems, G = exp(mean d) over the finished
+  pairs (amendment A1), the verdict ("grows": Holm p < 0.025, G <= 0.9 and the signed-rank
+  statistic also points down; "shrinks": Holm p < 0.025, G >= 1.111 and the statistic points
+  up; "undecided" when more than 25 % of the pairs have a failed run or no pair finished;
+  "extend" at stage 1 when 0.025 <= Holm p < 0.25; else "tie"), the failed runs of each arm and
+  the number of finished pairs.
 * `secondary.csv`: S1 (LT-B against RT at each N, log(e~_LTB / e~_RT), one Holm family of 9,
   the same verdict rule (A1) with "LT-B better" and "LT-B worse") and S2 (the improvement rate,
   LT-B minus RT, one Holm family of 9, no verdict).
-* `descriptive.csv`: S3, N = 1,024 against N = 16 within each FOS (raw p, G = exp(HL)).
+* `descriptive.csv`: S3, N = 1,024 against N = 16 within each FOS (raw p, G = exp(mean d) over
+  the finished pairs).
 * `pairing.csv`: for each pair and N, whether LT-B and RT had the same initial population
   (the `genotypes_sha256` of the "init" event) and the same population at each restart both
   made (the "restart" events).
@@ -34,9 +36,10 @@ RES/<phase>/<name>) and writes into OUT:
 * `verdict.json`: the verdicts, the extension, the pairing totals and the level B rule.
 
 A failed run (status not `ok`) counts as infinitely bad: a log ratio with one failed side is
-+1e12 or -1e12, with two failed sides 0. The signed-rank test ranks these values. HL keeps them
-in the Walsh averages; an HL of size 1e12 / 4 or more is "not finite", and then the verdict is
-"undecided" (amendment A1, review F1). A pair with a missing run is left out and counted.
++1e12 or -1e12, with two failed sides 0. The signed-rank test ranks these values. G uses only
+the finished pairs (all runs of the pair ok, d finite); no exp is applied to a failed-run value.
+When more than 25 % of the pairs have a failed run, or no pair finished, the verdict is
+"undecided" (amendment A1, 2026-12-11). A pair with a missing run is left out and counted.
 At stage 2 only the problems that were "extend" at stage 1 get a new verdict (all pairs);
 the Holm family stays the 3 problems. `--ext-out` (stage 1): for the problems with "extend",
 write the extension configuration (`round21_fixtures.write_config`, stage 2).
@@ -63,7 +66,7 @@ from benchmarks.gomea.stats import _midranks, holm, wilcoxon_signed_rank  # noqa
 ALPHA = 0.025
 EXTEND_BELOW = 0.25
 BIG = 1e12
-NOT_FINITE = BIG / 4  # |HL| at or above this: HL comes from failed runs (amendment A1)
+MAX_FAILED_SHARE = 0.25  # more pairs with a failed run than this: "undecided" (amendment A1)
 WORSE_AT = 1.111  # the "worse" band of G (amendment A1)
 PROBLEMS = ("maj5", "mux11", "Con")
 BOOLEAN = ("maj5", "mux11")
@@ -192,22 +195,29 @@ def log_ratio(a: float, b: float) -> float:
     return math.log(a / b)
 
 
-def hodges_lehmann(ds: list[float]) -> float:
-    """The median of all Walsh averages (d_i + d_j) / 2, i <= j (amendment A1).
+def effect(ds: list[float], fin: list[bool]) -> dict:
+    """The effect size of amendment A1 (2026-12-11). `fin[i]`: all runs of pair i finished.
 
-    Failed runs (+-BIG) stay in the averages. The result is +-inf when |HL| >= NOT_FINITE
-    (the median comes from failed runs) and nan when there are no pairs."""
-    if not ds:
-        return math.nan
-    walsh = [(ds[i] + ds[j]) / 2 for i in range(len(ds)) for j in range(i, len(ds))]
-    hl = statistics.median(walsh)
-    return math.copysign(math.inf, hl) if abs(hl) >= NOT_FINITE else hl
-
-
-def geo(ds: list[float]) -> float:
-    """G = exp(HL); nan when HL is not finite (amendment A1)."""
-    hl = hodges_lehmann(ds)
-    return math.exp(hl) if math.isfinite(hl) else math.nan
+    G = exp(mean d) over the finished pairs only; no exp is applied to a failed-run value.
+    "undecided" (a note) when no pair finished, or when more than 25 % of the pairs have a
+    failed run on at least one side."""
+    n = len(ds)
+    dfin = [d for d, f in zip(ds, fin, strict=True) if f]
+    failed = n - len(dfin)
+    mean = statistics.fmean(dfin) if dfin else math.nan
+    # a finite d is a log ratio of finite errors; the clamp only stops an overflow
+    g = math.exp(max(-700.0, min(700.0, mean))) if dfin else math.nan
+    if not n:
+        note = "no pairs"
+    elif not dfin:
+        note = f"no pair finished on both sides ({failed} of {n} pairs have a failed run)"
+    elif failed > MAX_FAILED_SHARE * n:
+        note = (f"{failed} of {n} pairs ({100 * failed / n:.1f} %) have a failed run; "
+                "more than 25 %")
+    else:
+        note = ""
+    return {"finished_pairs": len(dfin), "failed_pairs": failed, "mean_d_finished": mean,
+            "G": g, "note": note}
 
 
 def direction(ds: list[float]) -> int:
@@ -216,13 +226,6 @@ def direction(ds: list[float]) -> int:
     ranks = _midranks([abs(d) for d in nz])
     w = sum(r if d > 0 else -r for r, d in zip(ranks, nz, strict=True))
     return (w > 0) - (w < 0)
-
-
-def why_undecided(ds: list[float]) -> str:
-    if not ds:
-        return "no pairs"
-    return (f"HL is not finite: {sum(abs(d) >= BIG / 2 for d in ds)} of {len(ds)} pairs have "
-            "a failed run on one side")
 
 
 def failed_of(pairs: dict, arms: tuple[str, ...]) -> dict:
@@ -243,33 +246,40 @@ def index(runs: list[dict]) -> dict:
     return out
 
 
-def interaction(problem: str, pairs: dict) -> tuple[list[float], int]:
+def interaction(problem: str, pairs: dict) -> tuple[list[float], list[bool], int]:
+    """(d of each pair, whether all 4 runs of the pair finished, missing pairs)."""
     arms = ("LTB-N1024", "RT-N1024", "LTB-N16", "RT-N16")
-    ds, missing = [], 0
+    ds, fin, missing = [], [], 0
     for _, rs in sorted(pairs.items()):
         if not all(a in rs for a in arms):
             missing += 1
             continue
         e = {a: tilde(problem, rs[a]["error"]) for a in arms}
         ds.append(log_ratio(e["LTB-N1024"], e["RT-N1024"]) - log_ratio(e["LTB-N16"], e["RT-N16"]))
-    return ds, missing
+        fin.append(all(math.isfinite(v) for v in e.values()))
+    return ds, fin, missing
 
 
-def ratio_contrast(problem: str, pairs: dict, a: str, b: str) -> tuple[list[float], int]:
-    ds, missing = [], 0
+def ratio_contrast(problem: str, pairs: dict, a: str,
+                   b: str) -> tuple[list[float], list[bool], int]:
+    """(d of each pair, whether both runs of the pair finished, missing pairs)."""
+    ds, fin, missing = [], [], 0
     for _, rs in sorted(pairs.items()):
         if a not in rs or b not in rs:
             missing += 1
             continue
-        ds.append(log_ratio(tilde(problem, rs[a]["error"]), tilde(problem, rs[b]["error"])))
-    return ds, missing
+        ea, eb = tilde(problem, rs[a]["error"]), tilde(problem, rs[b]["error"])
+        ds.append(log_ratio(ea, eb))
+        fin.append(math.isfinite(ea) and math.isfinite(eb))
+    return ds, fin, missing
 
 
 def rule(holm_p: float, g: float, better: str, worse: str, extend: bool,
-         sign: int | None = None) -> str:
-    """The verdict (amendment A1). `g` = exp(HL), nan when HL is not finite; `sign` = the
-    direction of the signed-rank statistic (`direction`), which must agree with the sign of HL."""
-    if math.isnan(g):
+         sign: int | None = None, undecided: bool = False) -> str:
+    """The verdict (amendment A1). `g` = exp(mean d) over the finished pairs (nan: no pair
+    finished); `sign` = the direction of the signed-rank statistic (`direction`), which must
+    agree with the sign of mean d; `undecided`: the note of `effect` is not empty."""
+    if undecided or math.isnan(g):
         return "undecided"
     if holm_p < ALPHA and g <= 0.9 and sign in (None, -1):
         return better
@@ -289,22 +299,25 @@ def primary(idx: dict, stage: int, stage1: dict | None, can_extend: dict) -> lis
     arms = ("LTB-N1024", "RT-N1024", "LTB-N16", "RT-N16")
     for problem in PROBLEMS:
         pairs = idx.get(problem, {})
-        ds, missing = interaction(problem, pairs)
+        ds, fin, missing = interaction(problem, pairs)
+        ef = effect(ds, fin)
         rows.append({"problem": problem, "pairs": len(ds), "missing_pairs": missing,
+                     "finished_pairs": ef["finished_pairs"], "failed_pairs": ef["failed_pairs"],
                      "lower": sum(d < 0 for d in ds), "ties": sum(d == 0 for d in ds),
-                     "higher": sum(d > 0 for d in ds), "mean_d": statistics.fmean(ds) if ds
-                     else math.nan, "median_d": statistics.median(ds) if ds else math.nan,
-                     "HL": hodges_lehmann(ds), "G": geo(ds), "sign": direction(ds),
+                     "higher": sum(d > 0 for d in ds), "mean_d_finished": ef["mean_d_finished"],
+                     "median_d": statistics.median(ds) if ds else math.nan,
+                     "G": ef["G"], "sign": direction(ds),
                      "p": _p(ds), "failed_runs": _failed_text(failed_of(pairs, arms)),
-                     "note": "" if ds and not math.isnan(geo(ds)) else why_undecided(ds)})
+                     "note": ef["note"]})
     for r, hp in zip(rows, holm([r["p"] for r in rows]), strict=True):
         r["holm_p"] = hp
+        und = bool(r["note"])
         if stage == 1:
             r["verdict"] = rule(hp, r["G"], "grows", "shrinks", can_extend[r["problem"]],
-                                r["sign"])
+                                r["sign"], und)
         else:
             before = (stage1 or {}).get(r["problem"])
-            new = rule(hp, r["G"], "grows", "shrinks", False, r["sign"])
+            new = rule(hp, r["G"], "grows", "shrinks", False, r["sign"], und)
             r["verdict"] = new if before == "extend" else before or new
         r["stage"] = stage
     return rows
@@ -316,13 +329,16 @@ def secondary(idx: dict) -> list[dict]:
         pairs = idx.get(problem, {})
         for n in NS:
             a, b = f"LTB-N{n}", f"RT-N{n}"
-            ds, missing = ratio_contrast(problem, pairs, a, b)
+            ds, fin, missing = ratio_contrast(problem, pairs, a, b)
+            ef = effect(ds, fin)
             s1.append({"family": "S1", "problem": problem, "n": n, "pairs": len(ds),
-                       "missing_pairs": missing, "lower": sum(d < 0 for d in ds),
+                       "missing_pairs": missing, "finished_pairs": ef["finished_pairs"],
+                       "failed_pairs": ef["failed_pairs"], "lower": sum(d < 0 for d in ds),
                        "ties": sum(d == 0 for d in ds), "higher": sum(d > 0 for d in ds),
-                       "HL": hodges_lehmann(ds), "G": geo(ds), "sign": direction(ds),
+                       "mean_d_finished": ef["mean_d_finished"], "G": ef["G"],
+                       "sign": direction(ds),
                        "p": _p(ds), "failed_runs": _failed_text(failed_of(pairs, (a, b))),
-                       "note": "" if ds and not math.isnan(geo(ds)) else why_undecided(ds)})
+                       "note": ef["note"]})
             diffs, ra, rb = [], [], []
             for _, rs in sorted(pairs.items()):
                 if a in rs and b in rs and rs[a]["imp_rate"] is not None \
@@ -338,7 +354,8 @@ def secondary(idx: dict) -> list[dict]:
     for fam in (s1, s2):
         for r, hp in zip(fam, holm([r["p"] for r in fam]), strict=True):
             r["holm_p"] = hp
-            r["verdict"] = (rule(hp, r["G"], "LT-B better", "LT-B worse", False, r["sign"])
+            r["verdict"] = (rule(hp, r["G"], "LT-B better", "LT-B worse", False, r["sign"],
+                                 bool(r["note"]))
                             if r["family"] == "S1" else "")
     return s1 + s2
 
@@ -348,13 +365,16 @@ def descriptive(idx: dict) -> list[dict]:
     for problem in PROBLEMS:
         for fos in FOS:
             pairs = idx.get(problem, {})
-            ds, missing = ratio_contrast(problem, pairs, f"{fos}-N1024", f"{fos}-N16")
+            ds, fin, missing = ratio_contrast(problem, pairs, f"{fos}-N1024", f"{fos}-N16")
+            ef = effect(ds, fin)
             rows.append({"family": "S3", "problem": problem, "fos": fos, "pairs": len(ds),
-                         "missing_pairs": missing, "HL": hodges_lehmann(ds),
-                         "G_1024_over_16": geo(ds), "p": _p(ds),
+                         "missing_pairs": missing, "finished_pairs": ef["finished_pairs"],
+                         "failed_pairs": ef["failed_pairs"],
+                         "mean_d_finished": ef["mean_d_finished"],
+                         "G_1024_over_16": ef["G"], "p": _p(ds),
                          "failed_runs": _failed_text(failed_of(pairs, (f"{fos}-N1024",
                                                                        f"{fos}-N16"))),
-                         "note": "" if ds and not math.isnan(geo(ds)) else why_undecided(ds)})
+                         "note": ef["note"]})
     return rows
 
 
@@ -510,13 +530,18 @@ def main(argv: list[str] | None = None) -> int:
            "failed": sum(r["status"] != "ok" for r in runs),
            "primary": verdicts,
            "primary_failed_runs": {r["problem"]: r["failed_runs"] for r in prim},
+           "primary_finished_pairs": {r["problem"]: f"{r['finished_pairs']} of {r['pairs']}"
+                                      for r in prim},
            "primary_notes": {r["problem"]: r["note"] for r in prim if r["note"]},
            "extend": extend, "extension_manifests": written,
            "pairing": pair_tot, "level_b": level_b(verdicts, final=a.stage == 2 or not extend),
            "secondary_S1": {f"{r['problem']}:N{r['n']}": r["verdict"] for r in sec
                             if r["family"] == "S1"},
            "secondary_S1_failed_runs": {f"{r['problem']}:N{r['n']}": r["failed_runs"]
-                                        for r in sec if r["family"] == "S1"}}
+                                        for r in sec if r["family"] == "S1"},
+           "secondary_S1_finished_pairs": {f"{r['problem']}:N{r['n']}":
+                                           f"{r['finished_pairs']} of {r['pairs']}"
+                                           for r in sec if r["family"] == "S1"}}
     (a.out / "verdict.json").write_text(json.dumps(out, indent=2) + "\n")
     print(f"round21 report stage {a.stage}: {len(runs)} runs ({out['failed']} failed); "
           f"primary {verdicts}; extend {extend}; pairing {pair_tot}; {out['level_b']}")
@@ -524,7 +549,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  {r['problem']}: pairs {r['pairs']} (missing {r['missing_pairs']}), "
               f"lower/ties/higher {r['lower']}/{r['ties']}/{r['higher']}, G {r['G']:.3f}, "
               f"p {r['p']:.4g}, Holm p {r['holm_p']:.4g} -> {r['verdict']}; failed runs "
-              f"{r['failed_runs']}" + (f" ({r['note']})" if r["note"] else ""))
+              f"{r['failed_runs']}; finished pairs {r['finished_pairs']} of {r['pairs']}"
+              + (f" ({r['note']})" if r["note"] else ""))
     return 0
 
 

@@ -7,8 +7,8 @@ pre-registration and the cost), with the condition "I want the round 21 not to d
 `round20c` and `phase1bp`. The round 21 code is on top of the round 20 code (branch
 `build/round21-on-20`). Round 21 starts only after round20c is `DONE`; the server does not pull
 the round 21 code while round 20 runs (`SERVER-RUN.md`, "Round 21").
-**Amendment A1 (2026-12-10, before any result):** the effect size and the verdict rule changed
-(see "Amendment A1" at the end). The user approved it.
+**Amendment A1 (2026-12-10, revised 2026-12-11, before any result):** the effect size and the
+verdict rule changed (see "Amendment A1" at the end). The user approved it.
 
 **The user's question (2026-12-10):** "Can we see if larger population increases the accuracy of
 linkage learning? How can we test that theory fairly now?" The user then approved the
@@ -181,7 +181,7 @@ with ẽ = e + 1 for Boolean and ẽ = e for Con.
 * **Verdict per problem (changed by amendment A1, below):**
   * **"grows":** Holm p < 0.025 and G ≤ 0.9 (LT-B's relative advantage at N = 1,024 is at least
     10 % larger than at N = 16).
-  * **"shrinks":** Holm p < 0.025 and G ≥ 1.1.
+  * **"shrinks":** Holm p < 0.025 and G ≥ 1.1 (amendment A1 changed the band to 1.111).
   * **"tie":** all other results.
   * **Extension (one time, that problem only):** Holm p in [0.025, 0.25). Then the stage 2 test
     uses all pairs of that problem, with the same Holm family.
@@ -340,34 +340,55 @@ At B = 100,000 and the decided sizes (C5), if no run stops early on the target:
 * The capture script and the plan on the server (no smoke plan; the tests use fake captures).
 * The full test suite (only the tests that the change touches ran).
 
-## Amendment A1 (2026-12-10, before any result)
+## Amendment A1 (2026-12-10, revised 2026-12-11, before any result)
 
-**Status:** approved by the user (2026-12-10). No run of round 21 existed when the user approved
-it. Origin: review finding F1 (`agent-reviews/self-build-round21-on-20-2026-12-10.md`).
+**Status:** approved by the user. The first version (2026-12-10) used G = exp(HL). The user
+replaced it with the rule below on 2026-12-11. No run of round 21 existed at either date.
+Origin: review findings F1, R1 and R2 (`agent-reviews/self-build-round21-on-20-2026-12-10.md`).
 
-**Reason (review F1):** G = exp(mean d) lets one failed run decide G. A failed run counts as
-infinitely bad, so its d is ±infinite and the mean is ±infinite. Example: 39 of 40 maj5 pairs
-grow, and one LT-B-N1024 run reaches the wall cap. Then G = 1e304 and the verdict is "shrinks".
-The same defect is in S1 and S3.
+**Reason (review F1):** G = exp(mean d) over all pairs lets one failed run decide G. A failed run
+counts as infinitely bad, so its d is ±infinite and the mean is ±infinite. Example: 39 of 40 maj5
+pairs grow, and one LT-B-N1024 run reaches the wall cap. Then G = 1e304 and the verdict is
+"shrinks". The same defect is in S1 and S3.
 
-**The new rule (for the primary contrasts, S1 and S3):**
+**History: the HL rule (commit `75a530e`, 2026-12-10), replaced before any result.** The first
+version of A1 set G = exp(HL), with HL the Hodges-Lehmann estimate of d (the median of all
+Walsh averages, failed runs included). A re-review found two defects:
+
+* **R1:** near the median edge, half of the Walsh averages contain a failed run. Then HL is
+  about ±1e12 / 4 but under the "not finite" limit. The report crashed (OverflowError in exp),
+  or G = 0.0 and the verdict came from failed runs. Example: n = 20 pairs, 6 with a failed run.
+* **R2:** with about 71 % or more tied pairs, HL = 0 and no verdict is possible, whatever p is.
+  Phase 1h had 68 % ties. This is the reason that the pre-registration used the mean, not the
+  median (see "Effect size", above).
+
+So the user dropped HL on 2026-12-11. The code and the report have no HL column.
+
+**The rule (2026-12-11; for the primary contrasts, S1 and S3):**
 
 1. The test does not change. The paired Wilcoxon signed-rank test keeps "a failed run is
    infinitely bad"; the ranks give it the most extreme rank.
-2. G = exp(HL). HL is the Hodges-Lehmann estimate of d: the median of all Walsh averages
-   (d_i + d_j) / 2, i ≤ j. The infinite d values stay in the Walsh averages. The median stays
-   finite unless a large part of the pairs failed (about 30 % or more with a failure on one
-   side). If HL is not finite, the verdict is "undecided", and the report gives the reason.
+2. G = exp(mean d) over the finished pairs only. A finished pair is a pair in which all runs of
+   the contrast finished (both sides finite). No exp is applied to a failed-run value.
 3. A verdict ("grows", "shrinks"; S1 "LT-B better", "LT-B worse") needs all three: Holm p <
-   0.025; G ≤ 0.9 or G ≥ 1.111; and the sign of HL agrees with the direction of the signed-rank
-   statistic (the sign of W+ − W−). If the signs disagree, the verdict is "tie".
-4. The report gives the number of failed runs of each arm next to each verdict.
+   0.025; G ≤ 0.9 or G ≥ 1.111; and the sign of mean d (finished pairs) is equal to the
+   direction of the signed-rank statistic (the sign of W+ − W−). If the signs are different, the
+   verdict is "tie".
+4. The verdict is "undecided", with a note, when more than 25 % of the pairs have a failed run on
+   at least one side, or when no pair finished on both sides. Exactly 25 % is not "undecided".
+5. The report gives the failed runs of each arm and the number of finished pairs next to each
+   verdict.
+
+**The band:** before A1 the pre-registration said "shrinks: G ≥ 1.1". A1 changed it to G ≥ 1.111
+(= 1/0.9), so that the band is symmetric in log with "grows: G ≤ 0.9".
 
 The extension rule (Holm p in [0.025, 0.25)) does not change. S3 stays descriptive (no
-verdict); its G is also exp(HL).
+verdict); its G is also exp(mean d) over the finished pairs, with the same note.
 
-**Implementation:** `tools/gomea/round21_report.py` (`hodges_lehmann`, `geo`, `direction`,
-`rule`; the columns `HL`, `sign`, `failed_runs` and `note`). In the code, a failed side is
-±1e12, and an HL of size 1e12 / 4 or more counts as not finite. Tests:
-`tests/gomea/test_round21.py` (39 of 40 with one failed run gives "grows"; HL equals a hand
-computation; 30 of 40 failed gives "undecided").
+**Implementation:** `tools/gomea/round21_report.py` (`effect`, `direction`, `rule`; the columns
+`finished_pairs`, `failed_pairs`, `mean_d_finished`, `G`, `sign`, `failed_runs` and `note`;
+`verdict.json` keys `primary_finished_pairs` and `secondary_S1_finished_pairs`). In the code, a
+failed side is ±1e12 in d; only the signed-rank test uses it. Tests: `tests/gomea/test_round21.py`
+(39 of 40 with one failed run gives "grows"; the R1 cases give "undecided" and no crash; the R2
+case with 29 of 40 ties gives "grows"; 10 of 40 failed is not "undecided", 11 of 40 is; no
+finished pair gives "undecided"; a sign mismatch gives "tie"; G = 1.105 gives "tie").
