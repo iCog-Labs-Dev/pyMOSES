@@ -537,7 +537,7 @@ not change.
 | `gp-sb2-small-100K.json` | The `gp-sb1-small.json` value; pick(1.5 × that value) when the Air or the Tow run "grows faster than the evaluations". `progress.csv` has no memory column, so the rule uses the elitist size `best_size`: with the last row (E1, S1) and the first row with evals ≥ E1 / 2 (E0, S0), k = ln(S1 / S0) / ln(E1 / E0); "grows faster" is k > 1. No k for both runs: "not faster" (recorded). No usable Air peak: the provisional value. |
 | Seconds per evaluation | From `progress.csv`: the last row (E1, T1) and the last row with evals ≤ E1 − 5,000 (else the first row): (T1 − T0) / (E1 − E0). |
 | Expected run time at budget B | `wall_s` + max(0, B − E1) × the seconds per evaluation. |
-| Wall cap | max(provisional cap, 3 × the longest expected run of the manifest, rounded up to a whole hour). Air and Tow manifests: their dataset at 100,000. `gp-sb1-small.json`: Air at 20,000. `gp-sb2-small-100K.json`: Air at 100,000 (Air has more rows than each small dataset). Never below the provisional cap. No numbers, or a failed probe run: the provisional cap. |
+| Wall cap | max(provisional cap, 3 × the longest expected run of the manifest, rounded up to a whole hour). Air and Tow manifests: their dataset at 100,000. `gp-sb1-small.json`: Air at 20,000. `gp-sb2-small-100K.json`: Air at 100,000 (Air has more rows than each small dataset). Never below the provisional cap. Never above 2 × the provisional cap (the ceiling, see below). No numbers, or a failed probe run: the provisional cap. |
 | W | From `resources.py` at the start of round20c, with the A1 per-run MB. On the server: 8,192 → 7; 12,288 → 4; 16,384 → 3; 20,480 to 28,672 → 2; 32,768 and 49,152 → 1. |
 | GPG-SIZE heights | No change (decision 7), also when gate item 7 fails; the record says so. |
 | Gate items 1–4, 6, 8, 9 | Recorded (pass or fail, and the runs). A failure never stops the chain. |
@@ -546,6 +546,15 @@ not change.
 
 **Why "never below the provisional cap".** The cap is a guard. A cap below the provisional
 value saves no time for a normal run, and it can stop a slow normal run.
+
+**The wall cap ceiling (2026-12-11, origin: the user, review A0-1).** cap = min(2 × the
+provisional cap, max(the provisional cap, 3 × the expected run rounded up to a whole hour)). So
+`gp-sb4-Tow.json` is never above 345,600 s (96 h) and each other SB manifest never above 72,000 s
+(20 h). Without the ceiling, a slow Tow probe gave caps of 450,000 to 540,000 s, and round20c
+with W 1 could take weeks. `a1.json` records for each manifest `wall_cap_ceiling`: whether the
+ceiling applied, the ceiling and the uncapped value; a fallback line also says so. A run that
+reaches the cap counts as failed, as this pre-registration says. The chain goes on. No run of
+round 20 or round 21 existed.
 
 **The fourth plan of the A1 table** ("the user may split Tow into its own plan"): not used. The
 user is away; Tow stays in round20c.

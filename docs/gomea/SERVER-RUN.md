@@ -2092,12 +2092,19 @@ chain. A `stop.sh` stops the chain: the stopped plan does not start the next one
    for round19 and round19b.
 2. Clear the old pytest folders: `rm -rf /tmp/pytest-of-jovyan`
 3. Check the disk: `df -h` (the 4 plans write about as much as rounds 16 to 19).
-4. Get the branch: `git fetch`, then `git checkout build/round21-on-20`, then
+4. Make sure that the pod has 64 GB: `free -g` (or the pod settings).
+5. Get the branch: `git fetch`, then `git checkout build/round21-on-20`, then
    `git pull --ff-only`.
-5. Run the set-up: `bash tools/server/setup.sh`. It must end with `SETUP OK` and show
+6. Run the set-up: `bash tools/server/setup.sh`. It must end with `SETUP OK` and show
    `gpgomea-el OK`.
-6. Start the chain: `bash tools/server/start.sh --plan round20`
-7. Autostart for the whole chain: `bash tools/server/uninstall_autostart.sh` (removes the block
+7. Check for old state. A left `server-run20/DONE` makes the chain skip the A1 step. Run:
+   `ls -d ../gomea-results/server-run20 ../gomea-results/server-run20b ../gomea-results/server-run20c ../gomea-results/server-run21`
+   It must show "No such file or directory" for all four. If one exists, move it aside. Never
+   delete it. Run this (it moves only the folders that exist):
+   `ts=$(date +%s); for d in server-run20 server-run20b server-run20c server-run21; do [ -e ../gomea-results/$d ] && mv ../gomea-results/$d ../gomea-results/$d.old-$ts; done`
+   Then run the `ls -d` command again: all four must be absent.
+8. Start the chain: `bash tools/server/start.sh --plan round20`
+9. Autostart for the whole chain: `bash tools/server/uninstall_autostart.sh` (removes the block
    of an earlier round, if any), then `bash tools/server/install_autostart.sh --plan round20`.
    After a pod restart it resumes the first plan of the chain that is not `DONE`. It does
    nothing when all four plans are `DONE`.

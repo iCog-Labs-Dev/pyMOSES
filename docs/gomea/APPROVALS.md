@@ -976,3 +976,8 @@ user confirms it.
   chain; no NMSE is read. One chain with no human step: round20 → round20b → round20c → round21;
   failed runs or steps do not stop it; round 21 keeps its guard `plan-done:round20c`. The push
   needs a fresh approval.
+* **Round 20 amendment A0: the wall cap ceiling (2026-12-11), origin: the user** (review A0-1):
+  the A1 wall cap = min(2 × the provisional cap, max(the provisional cap, 3 × the expected run
+  rounded up to a whole hour)): Tow ≤ 345,600 s (96 h), the other SB manifests ≤ 72,000 s (20 h).
+  `a1.json` records when the ceiling applied, with the uncapped value. A run that reaches the cap
+  counts as failed; the chain goes on.

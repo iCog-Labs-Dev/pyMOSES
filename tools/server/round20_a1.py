@@ -48,6 +48,9 @@ The rules (A0):
   100,000. gp-sb1-small.json: Air at 20,000; gp-sb2-small-100K.json: Air at 100,000 (Air has
   more rows than each small dataset). The cap is a guard: it is never below the provisional
   cap. Without the numbers (or after a failed probe run): the provisional cap.
+  The ceiling (review A0-1, the user, 2026-12-11): the cap is never above 2 x the provisional
+  cap (Tow 345,600 s, the other SB manifests 72,000 s). a1.json records `wall_cap_ceiling`
+  (applied, the ceiling and the uncapped value). A run that reaches the cap counts as failed.
 * GPG-SIZE heights: no change (decision 7), also when gate item 7 fails; the record says so.
 """
 
@@ -70,6 +73,7 @@ AIR_SMALL_THRESHOLD_MB = 3500
 SB2_FACTOR = 1.5
 PEAK_FACTOR = 3
 CAP_FACTOR = 3
+CAP_CEILING_FACTOR = 2  # review A0-1 (the user, 2026-12-11): cap <= 2 x provisional
 SPE_WINDOW = 5000
 BASE_TLS_CON_SIZE = 65  # gate item 7: the BASE-TLS median size on Con
 SERVER_MEM_MB, SERVER_RESERVE_MB, SERVER_MAX_W = 65536, 6553, 11
@@ -305,22 +309,34 @@ def decide(runs: list[dict], prov: dict) -> dict:
     out: dict = {"probe": pr, "manifests": {}}
 
     def entry(name, mb, mb_rule, cap, cap_rule, fallbacks):
+        cap, ceiling = cap
         out["manifests"][name] = {"mem_limit_mb": mb, "per_run_mb": mb, "mb_rule": mb_rule,
                                   "wall_cap_s": cap, "cap_rule": cap_rule,
+                                  "wall_cap_ceiling": ceiling,
                                   "server_workers": server_workers(mb),
                                   "provisional": prov[name], "fallbacks": fallbacks}
 
     def cap_for(name, ds, budget, fb):
+        """((cap, ceiling record), rule). The ceiling (review A0-1, the user, 2026-12-11):
+        cap = min(CAP_CEILING_FACTOR x provisional, max(provisional, 3 x expected, whole
+        hour up)). A run that reaches the cap counts as failed; the chain goes on."""
         p = pr[ds]
         base = prov[name]["wall_cap_s"]
+        top = CAP_CEILING_FACTOR * base
         t = expected_s(p, budget)
         if t is None:
             fb.append(f"wall cap: no expected time of {ds} at {budget} "
                       f"({p.get('why') or p.get('spe', {}).get('why')}); provisional cap")
-            return base, f"provisional ({base} s)"
-        c = max(base, int(math.ceil(CAP_FACTOR * t / 3600.0)) * 3600)
-        return c, (f"max(provisional {base} s, 3 x {t:.0f} s ({ds} at {budget}) rounded up to a "
-                   f"whole hour) = {c} s")
+            return (base, {"applied": False, "ceiling_s": top, "uncapped_s": base}), \
+                f"provisional ({base} s)"
+        u = max(base, int(math.ceil(CAP_FACTOR * t / 3600.0)) * 3600)
+        c = min(top, u)
+        rule = (f"max(provisional {base} s, 3 x {t:.0f} s ({ds} at {budget}) rounded up to a "
+                f"whole hour) = {u} s")
+        if u > top:
+            rule += f"; above the ceiling 2 x provisional = {top} s: {c} s"
+            fb.append(f"wall cap: the ceiling {top} s applied (uncapped {u} s)")
+        return (c, {"applied": u > top, "ceiling_s": top, "uncapped_s": u}), rule
 
     for name, ds in (("gp-sb3-Air.json", "Air"), ("gp-sb4-Tow.json", "Tow")):
         p, fb = pr[ds], []

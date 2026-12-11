@@ -167,6 +167,38 @@ def test_the_wall_cap_is_3_x_the_longest_expected_run_never_below_the_provisiona
     assert est["Air"]["100000"] == pytest.approx(20000) and est["Tow"]["20000"] == 20000
 
 
+def test_the_wall_cap_ceiling_is_2_x_the_provisional_for_a_timed_out_tow_probe(tmp_path):
+    # Tow timed out at 36,000 s: 3 x 180,000 s = 540,000 s, above 2 x 172,800 = 345,600 s
+    rc, rec, lim, _ = run_a1(tmp_path, peaks={"Air": 3000, "Tow": 9000},
+                             sb_status={"Tow": "timeout"}, wall={"Air": 2000.0, "Tow": 36000.0})
+    t = rec["a1"]["manifests"]["gp-sb4-Tow.json"]
+    assert lim["manifests"]["gp-sb4-Tow.json"]["wall_cap_s"] == 345600
+    assert t["wall_cap_ceiling"] == {"applied": True, "ceiling_s": 345600, "uncapped_s": 540000}
+    assert any("ceiling" in f and "540000" in f for f in t["fallbacks"])
+
+
+def test_the_wall_cap_ceiling_applies_to_a_tow_peak_of_17000_mb(tmp_path):
+    rc, rec, lim, _ = run_a1(tmp_path, peaks={"Air": 3000, "Tow": 17000},
+                             wall={"Air": 3000.0, "Tow": 30000.0})
+    t = rec["a1"]["manifests"]["gp-sb4-Tow.json"]
+    assert (t["mem_limit_mb"], t["server_workers"]) == (49152, 1)
+    assert t["wall_cap_s"] == 345600
+    assert t["wall_cap_ceiling"] == {"applied": True, "ceiling_s": 345600, "uncapped_s": 450000}
+    # Air at 100,000: 3,000 + 80,000 x 0.15 = 15,000 s; 3 x = 45,000 s, a whole hour up 46,800 s < 72,000 s: unchanged
+    a = rec["a1"]["manifests"]["gp-sb3-Air.json"]
+    assert a["wall_cap_s"] == 46800 and a["wall_cap_ceiling"]["applied"] is False
+
+
+def test_a_wall_cap_under_the_ceiling_is_unchanged(tmp_path):
+    rc, rec, lim, _ = run_a1(tmp_path, wall={"Air": 4000.0, "Tow": 20000.0})
+    for n, want in (("gp-sb3-Air.json", 61200), ("gp-sb4-Tow.json", 302400)):
+        m = rec["a1"]["manifests"][n]
+        assert m["wall_cap_s"] == want
+        assert m["wall_cap_ceiling"] == {"applied": False, "ceiling_s": 2 * PROV[n][1],
+                                         "uncapped_s": want}
+        assert not any("ceiling" in f for f in m["fallbacks"])
+
+
 def test_seconds_per_evaluation_uses_the_last_5000_evaluations():
     rows = [{"evals": e, "seconds": (e / 10 if e <= 15000 else 1500 + (e - 15000)),
              "best_size": 1} for e in range(0, 20001, 1000)]
