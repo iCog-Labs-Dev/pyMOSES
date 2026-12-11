@@ -55,7 +55,12 @@ PHASE_CONFIG_DIR, and the step is skipped while that directory has no spec.json 
 (for example when the choice step failed; server round 20: or spec.json and gp.json, a config
 with GP-GOMEA manifests only; server round 21: or spec.json and bool.json, a config with Boolean
 manifests only, or when the choice step wrote no configuration on purpose). A choice step's
-optional `timeout_s` (round 21) replaces its default limit of 3,600 s. A phase runs as
+optional `timeout_s` (round 21) replaces its default limit of 3,600 s. A phase step's optional
+`limits_from` (server round 20, amendment A0; `{state}` and `{results}` replaced) names a JSON
+file of an earlier plan's choice step with new `mem_limit_mb` and `wall_cap_s` values of some
+of its manifests and their `manifest_per_run_mb`; the step then runs a copy of its config in
+{state}/<phase>-limits/ with only those values changed (Round.apply_limits). A missing or bad
+file leaves the plan's values, with the reason in the log. A phase runs as
 `WORKERS=W tools/gomea/phase_run.sh PHASE >> ../gomea-results/PHASE.log`, W from
 resources.py at the phase's start. A phase step's optional `per_run_mb` (server round 9) is the
 PER_RUN_MB of that decision, in place of the environment's. Its optional `manifest_per_run_mb`
@@ -617,6 +622,8 @@ class Round:
                          or (config_dir / "bool.json").is_file())):
                 return self.skip(sid, st, f"no spec.json and sr.json (or gp.json or bool.json) in "
                                  f"{config_dir} (did the choice step fail?)")
+        if step.get("limits_from"):
+            config_dir, step = self.apply_limits(step, st, config_dir)
         self.set_commit(step)  # before the pilot too, whose manifests it may name
         if step.get("pilot"):
             pst = st.setdefault("pilot", {})
@@ -654,6 +661,80 @@ class Round:
         st.update(status="done" if rc == 0 else "failed", rc=rc, end=utc(),
                   **self.run_counts(phase))
         self.save_state()
+
+    LIMIT_KEYS = ("mem_limit_mb", "wall_cap_s")
+
+    def read_limits(self, step: dict, base: Path) -> tuple[dict, dict]:
+        """Server round 20 (amendment A0): the file of `limits_from`, checked. Returns
+        ({manifest: {key: value}}, {manifest: per-run MB}); raises ValueError with the reason."""
+        path = Path(self.fmt(step["limits_from"]))
+        try:
+            d = json.loads(path.read_text())
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"no readable {path} ({type(exc).__name__}: {exc})") from None
+        own = step.get("manifest_per_run_mb", {})
+        man = d.get("manifests") if isinstance(d, dict) else None
+        per = d.get("manifest_per_run_mb") if isinstance(d, dict) else None
+        if not isinstance(man, dict) or not isinstance(per, dict) or not man:
+            raise ValueError(f"{path}: no 'manifests' and 'manifest_per_run_mb' objects")
+
+        def pos_int(v):
+            return isinstance(v, int) and not isinstance(v, bool) and v > 0
+
+        for name, kv in man.items():
+            if name not in own or not (base / name).is_file():
+                raise ValueError(f"{path}: manifest {name!r} is not a manifest of this step with "
+                                 f"its own W")
+            if not isinstance(kv, dict) or set(kv) != set(self.LIMIT_KEYS) \
+                    or not all(pos_int(v) for v in kv.values()):
+                raise ValueError(f"{path}: {name}: want positive integers {self.LIMIT_KEYS}")
+        if set(per) != set(man) or not all(pos_int(v) for v in per.values()):
+            raise ValueError(f"{path}: manifest_per_run_mb must name the same manifests with "
+                             f"positive integers")
+        for name in man:
+            if per[name] != man[name]["mem_limit_mb"]:
+                raise ValueError(f"{path}: {name}: per-run MB {per[name]} is not its "
+                                 f"mem_limit_mb {man[name]['mem_limit_mb']}")
+        return man, per
+
+    def apply_limits(self, step: dict, st: dict, config_dir: Path | None
+                     ) -> tuple[Path | None, dict]:
+        """Server round 20 (amendment A0): a phase step's optional `limits_from` names a file
+        that a choice step of an earlier plan wrote (round20's `a1` step: a1-limits.json). When
+        it is readable and valid, the step runs a copy of its configuration in
+        {state}/<phase>-limits/, in which only `mem_limit_mb` and `wall_cap_s` of the named
+        manifests change, and those manifests get the file's per-run MB (so their W). The
+        manifest names, and so the result directories, do not change. When the file is
+        missing or not valid, the step runs with the plan's values and the log says why. It
+        never blocks the step."""
+        base = config_dir or (REPO / "configs" / "gomea" / step["phase"])
+        try:
+            man, per = self.read_limits(step, base)
+        except ValueError as exc:
+            st["limits"] = {"applied": False, "reason": str(exc)}
+            self.event("limits", step=step["id"], applied=False, reason=str(exc))
+            self.log(f"{step['id']}: limits_from not applied ({exc}); the plan's provisional "
+                     f"values stay")
+            return config_dir, step
+        out = self.sd / f"{step['phase']}-limits"
+        tmp = self.sd / f".{step['phase']}-limits.tmp"
+        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.copytree(base, tmp)
+        changed = {}
+        for name, kv in man.items():
+            m = json.loads((tmp / name).read_text())
+            changed[name] = {k: [m.get(k), v] for k, v in kv.items()}
+            m.update(kv)
+            (tmp / name).write_text(json.dumps(m, indent=2) + "\n")
+        shutil.rmtree(out, ignore_errors=True)
+        os.replace(tmp, out)
+        step = {**step, "manifest_per_run_mb": {**step.get("manifest_per_run_mb", {}), **per}}
+        st["limits"] = {"applied": True, "config_dir": str(out), "changed": changed,
+                        "manifest_per_run_mb": per}
+        self.event("limits", step=step["id"], applied=True, config_dir=str(out),
+                   changed=changed, manifest_per_run_mb=per)
+        self.log(f"{step['id']}: limits_from applied: {changed}; per-run MB {per}")
+        return out, step
 
     def fmt(self, text: str) -> str:
         return text.format(repo=REPO, results=RES, state=self.sd)
