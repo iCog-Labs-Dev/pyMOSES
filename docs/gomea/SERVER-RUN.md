@@ -2073,25 +2073,61 @@ and needs no results of round 16. The state is in `server-run19-smoke/` and
 `server-run19b-smoke/`. The smoke plans are for a local check before a push, not a server step.
 The local smoke gate of the pre-registration (Con and Yac, old split 1) is a separate step.
 
-## Round 20 (DRAFT: not approved, do not start)
+## Round 20 (approved by the user, 2026-12-11, with amendment A0; one chain with round 21)
 
-The twentieth round (`SERVER-ROUND20-PREREGISTRATION.md`, a draft with the user's decisions of
-2026-12-10, O1 and O2 included) has one phase, 1bp: two tools of the authors' C++ code base
-against BASE-TLS of round 16, on splits 81-90. GP-GOMEA: 270 runs; SB (RDO with linear scaling):
-130 runs; no MOSES run. Three plans:
+The twentieth round (`SERVER-ROUND20-PREREGISTRATION.md`, approved on 2026-12-11 with amendment
+A0; the user's decisions of 2026-12-10, O1 and O2 included) has one phase, 1bp: two tools of the
+authors' C++ code base against BASE-TLS of round 16, on splits 81-90. GP-GOMEA: 270 runs; SB (RDO
+with linear scaling): 130 runs; no MOSES run.
+
+**Amendment A0: one chain, no human step.** `round20` → `round20b` → `round20c` → `round21`.
+One chain lock (`server-run20/chain.lock`): never two plans at the same time. Each plan writes
+its final bundle and `DONE`, then starts the next. Failed runs or failed steps do not stop the
+chain. A `stop.sh` stops the chain: the stopped plan does not start the next one, and
+`start.sh --plan round20` resumes it. Round 21 keeps its guard `plan-done:round20c`.
+
+**The server procedure for both rounds (one time):**
+
+1. Make sure that round 19 ended: `bash tools/server/status.sh --plan round19` must show `DONE`
+   for round19 and round19b.
+2. Clear the old pytest folders: `rm -rf /tmp/pytest-of-jovyan`
+3. Check the disk: `df -h` (the 4 plans write about as much as rounds 16 to 19).
+4. Get the branch: `git fetch`, then `git checkout build/round21-on-20`, then
+   `git pull --ff-only`.
+5. Run the set-up: `bash tools/server/setup.sh`. It must end with `SETUP OK` and show
+   `gpgomea-el OK`.
+6. Start the chain: `bash tools/server/start.sh --plan round20`
+7. Autostart for the whole chain: `bash tools/server/uninstall_autostart.sh` (removes the block
+   of an earlier round, if any), then `bash tools/server/install_autostart.sh --plan round20`.
+   After a pod restart it resumes the first plan of the chain that is not `DONE`. It does
+   nothing when all four plans are `DONE`.
+
+That is all. Do not run a separate smoke test on the server. Follow it with
+`bash tools/server/status.sh --plan round20` (the chain section shows each plan and its bundle).
+**Bring back all four final bundles:** `server-run20/`, `server-run20b/`, `server-run20c/` and
+`server-run21/` (`bundle-final-*.tar.gz` in each). The bundle of round20 has the A1 record
+`a1.json` and `a1-limits.json`.
+
+The plans:
 
 * **round20** (`tools/server/plan20.json`, state `server-run20/`): the probe step
   (`configs/gomea/phase1bp-probe`: the GP-GOMEA pilot on old split 1; the D1 runs, SB-LS on the
   builds of steps 6b and 6c, Con and Yac, old split 1; the SB memory probe, SB-LS on Tow and Air,
   split 81, 24,576 MB, W 2), then the D1 check (`rdodiag-check`: `tools/server/rdodiag_compare.py`,
-  record `server-run20/rdodiag-check.json`; not fatal), then S0. **The plan stops.** Bring back its
-  bundle. The agent writes amendment A1 (the SB per-run limits, W and wall caps); the user
-  approves it; the configs change in one commit.
-* **round20b** (`plan20b.json`, state `server-run20b/`): start it by hand after A1. A limited S0,
-  then 1bp with `config_dir` `configs/gomea/phase1bp-gpg` (the GP-GOMEA manifests only). It
-  chains to round20c.
+  record `server-run20/rdodiag-check.json`; not fatal), then S0, then the **A1 step** (`a1`:
+  `tools/server/round20_a1.py`; amendment A0). It applies the A1 rules to the probe results by
+  code, reads no NMSE, records the gate items in `server-run20/a1.json` and writes the SB per-run
+  limits, W and wall caps to `server-run20/a1-limits.json`. A gate failure is recorded only. It
+  chains to round20b.
+* **round20b** (`plan20b.json`, state `server-run20b/`): a limited S0, then 1bp with `config_dir`
+  `configs/gomea/phase1bp-gpg` (the GP-GOMEA manifests only). It chains to round20c.
 * **round20c** (`plan20c.json`, state `server-run20c/`): 1bp with the full config. The runner
-  keeps the GP-GOMEA runs and runs the 4 SB manifests, one at a time, each with its own W.
+  keeps the GP-GOMEA runs and runs the 4 SB manifests, one at a time, each with its own W. The
+  step key `limits_from` reads `server-run20/a1-limits.json`: the orchestrator copies the config
+  to `server-run20c/phase1bp-limits/` with only `mem_limit_mb` and `wall_cap_s` of the SB
+  manifests changed, and gives those manifests the A1 per-run MB (so their W). The result
+  directories do not change. Without the file, the provisional values stay (logged). It chains
+  to round21.
 
 **The GP-GOMEA build with the exact evaluation limit (set-up step 6b).** `setup.sh` clones the
 GP-GOMEA source of step 6, applies `docs/gomea/phase1bn-results/gpgomea-evallimit.diff` (checked by
@@ -2115,17 +2151,6 @@ recorded SHA-256. A rebuild first moves the old binary to `gpgomea.stale`, so a 
 leaves no binary that a run can use (RV16 F3). The D1 check also compares the D1 binary with its
 record (RV16 F1).
 
-**One-time server steps before the round** (after the user approves the pre-registration and the
-push): as in round 19 (status of the earlier round, `rm -rf /tmp/pytest-of-jovyan`, `git pull
---ff-only`, `bash tools/server/setup.sh`, which must end with `SETUP OK` and show `gpgomea-el OK`),
-then:
-
-    bash tools/server/start.sh --plan round20
-
-After the probe and the approved amendment (a new commit): `git pull --ff-only`, then
-
-    bash tools/server/start.sh --plan round20b
-
 **Arms** (all: trained on `trainval.dat` of the split with `--validation` and the target
 standardized; the arm keys `"standardize_target"`, `"progress"` and `"moses_size"`). GP-GOMEA:
 `--linearscaling --functions +_*_p/ --erc --gomea --ims 4_1 --popsize 64 --generations -1`.
@@ -2143,7 +2168,8 @@ SB: the paper's RDOxLS+LS with `--functions +_*_aq` (O1: `p/` has no inverse in 
 | SB-LS-100K | `--evaluations 100000` | `gp-sb2-small-100K.json` (Con, EnC, EnH, Yac), `gp-sb3-Air.json`, `gp-sb4-Tow.json` | 60 |
 
 **Memory and workers** (cgroup 65,536 MB, CPU quota 12, reserve 6,553 MB): `gp.json` and
-`gp-100K.json` 2,048 MB (W 11), `gp-CPU.json` 6,144 MB (W 9); SB (provisional until A1):
+`gp-100K.json` 2,048 MB (W 11), `gp-CPU.json` 6,144 MB (W 9); SB (provisional; the A1 step
+replaces them):
 `gp-sb1-small.json` and `gp-sb2-small-100K.json` 8,192 MB (W 7), `gp-sb3-Air.json` 16,384 MB
 (W 3), `gp-sb4-Tow.json` 24,576 MB (W 2). Each phase step has `per_run_mb` 2048 and a
 `manifest_per_run_mb` entry for each other limit. `phase_run.sh` runs the manifests one at a time:
@@ -2165,7 +2191,7 @@ probe in miniature, the partners in miniature (`server-smoke19-1bk`), then
 GP-GOMEA and SB, so it does not run on the local machine while the user's rule of 2026-12-10
 holds.
 
-## Round 21 (approved by the user, 2026-12-10; start only after round20c is DONE)
+## Round 21 (approved by the user, 2026-12-10; the round 20 chain starts it after round20c is DONE)
 
 The twenty-first round (`SERVER-ROUND21-PREREGISTRATION.md`, level A) has one phase, 1bq: at a
 fixed budget of 100,000 evaluations on one frozen deme, does the gain of LT-B over RT grow with
@@ -2174,7 +2200,9 @@ the population size N (16, 256 and 1,024)? Problems: maj5 (240 runs), mux11 (72 
 
 The agent estimate (before any run) is about 430-990 CPU-h, **about 40-95 h with W 11 and 7**,
 plus the extension. The round is one plan, **round21** (`tools/server/plan21.json`). Its state is
-in `../gomea-results/server-run21/`. It has no chain.
+in `../gomea-results/server-run21/`. **It is the last plan of the round 20 chain** (amendment A0
+of round 20, 2026-12-11): round20c starts it after its own `DONE`. The procedure is in "Round 20".
+The steps below are only for a start by hand (for example after a stop).
 
 **The plan steps:**
 
@@ -2193,7 +2221,7 @@ in `../gomea-results/server-run21/`. It has no chain.
 5. **phase1bq-ext**: the extension runs. The step is skipped when no problem extends.
 6. **report2**: the final report into `server-run21/round21-report-stage2/`.
 
-**One-time server steps before the round:**
+**Server steps for a start by hand (not needed when the chain runs):**
 
 1. Make sure that round 20 ended: `bash tools/server/status.sh --plan round20c` must show
    `DONE`. Two rounds never run at the same time. Round 21 starts only after round20c is
@@ -2214,10 +2242,11 @@ in `../gomea-results/server-run21/`. It has no chain.
 That is all. Do not run a separate smoke test on the server. **Bring back the final bundle of
 `server-run21/`.** It has the fixtures, all runs and both reports.
 
-**Following and stopping:** `status.sh`, `stop.sh` and `start.sh` with `--plan round21`;
-`tail -f ../gomea-results/server-run21/run.log`. Autostart: `uninstall_autostart.sh`, then
-`install_autostart.sh --plan round21`. After a stop, `start.sh --plan round21` goes on from the
-first step that is not done; runs with a `summary.json` do not run again.
+**Following and stopping:** `status.sh`, `stop.sh` and `start.sh` with `--plan round21` (or
+`--plan round20`: the chain); `tail -f ../gomea-results/server-run21/run.log`. Autostart: the
+block of `install_autostart.sh --plan round20` covers round 21. After a stop, `start.sh --plan
+round21` goes on from the first step that is not done; runs with a `summary.json` do not run
+again.
 
 **S0 and the Boolean manifests:** this round changes `pymoses` (`--gomea-restarts`), so the 14
 Boolean manifests of rounds 4, 6 and 12 name the new code commit `523eaf8`. If `pymoses`,

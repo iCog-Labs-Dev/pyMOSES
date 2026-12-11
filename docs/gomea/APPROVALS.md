@@ -962,3 +962,17 @@ user confirms it.
   failed runs of each arm and the finished pairs. The same rule applies to S1 and S3. The band
   changed from 1.1 (the pre-registration before A1) to 1.111 (= 1/0.9), so that it is symmetric.
   No result of round 21 existed.
+* **Round 20 pre-registration approved (2026-12-11), origin: the user** (relayed by the
+  coordinator): the user is away for the weekend; "yes, build it and go with your
+  recommendations". `SERVER-ROUND20-PREREGISTRATION.md` changes from "draft" to "approved", with
+  amendment A0.
+* **Round 20 amendment A0 approved (2026-12-11), origin: the user** (the same answer; the exact
+  rules are agent recommendations): the automatic A1 step (`tools/server/round20_a1.py`, after
+  S0 of `round20`) applies the A1 rules of the pre-registration to the probe results by code and
+  writes `server-run20/a1.json` and `server-run20/a1-limits.json`; round20c reads the limits
+  (`limits_from`) and changes only `mem_limit_mb`, `wall_cap_s` and W of the 4 SB manifests.
+  Fallbacks: a probe run that failed at 24,576 MB gives 49,152 MB (W 1); a missing value or a
+  failed script gives the provisional values; gate failures are recorded and never stop the
+  chain; no NMSE is read. One chain with no human step: round20 → round20b → round20c → round21;
+  failed runs or steps do not stop it; round 21 keeps its guard `plan-done:round20c`. The push
+  needs a fresh approval.

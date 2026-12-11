@@ -1,7 +1,10 @@
 # Server round 20: pre-registration (2026-12-10)
 
-**Status: DRAFT with the user's decisions of 2026-12-10 (decisions 1 to 11, and O1 and O2). NOT
-APPROVED for the run.** Do not start the round before the user approves this text. The
+**Status: approved by the user (2026-12-11), with amendment A0 (2026-12-11, before any result;
+see "Amendment A0" at the end).** The user's words, relayed by the coordinator: the user is away
+for the weekend; "yes, build it and go with your recommendations". The decisions of 2026-12-10
+(decisions 1 to 11, and O1 and O2) stay. A0 replaces the stop after the probe and the manual A1
+by an automatic A1 step and one chain: round20, round20b, round20c, round21. The
 round has two tools of the authors' C++ code base: GP-GOMEA (the draft of clone `pyMoses-gpg`)
 and SB, semantic backpropagation with RDO (the draft of clone `pyMoses-sb`,
 `SB-COMPARISON-PREREGISTRATION.md`, now merged here). Built on branch `build/round20-gpgomea`
@@ -186,7 +189,8 @@ The report gives `cpu_s`, so a mismatch shows.
 ## The probe (the first step of round 20; decision 2a)
 
 The plan `round20` runs the probe step, then the D1 check (a choice step), then S0, and then it
-**stops**. The probe step is phase `phase1bp-probe` (`configs/gomea/phase1bp-probe/`): 15 runs,
+**stops**. (Amendment A0, 2026-12-11: it does not stop. The A1 step follows S0, and the plan
+chains to `round20b`.) The probe step is phase `phase1bp-probe` (`configs/gomea/phase1bp-probe/`): 15 runs,
 the argv and keys of the main arms. `phase_run.sh` runs the manifests in this order.
 
 | Manifest | Runs | Limit MB (W) | Purpose |
@@ -239,7 +243,9 @@ the D1 check fails. The rest of the probe does not change. When a runner itself 
 
 **Amendment A1 (after the probe; the user approves it before `round20b` starts).** The agent
 writes the probe results and these values. The configs and plans change in one commit; then the
-user starts `round20b` by hand.
+user starts `round20b` by hand. (Amendment A0, 2026-12-11: the code applies the rules of this
+table in the A1 step of `round20`; the exact rules are in "Amendment A0". No person acts between
+the plans.)
 
 | Value | Provisional (in the configs now) | Agent rule for the proposal |
 |---|---|---|
@@ -422,7 +428,8 @@ W = min(11, floor((65,536 − 6,553) / per-run MB)) (`resources.py`, round 19 `e
 ## Plans and implementation (on `build/round20-gpgomea`)
 
 * **`round20`** (`tools/server/plan20.json`, state `server-run20`): the probe step, the D1 check
-  (`rdodiag-check`), then S0. No `then`: the plan stops.
+  (`rdodiag-check`), then S0. No `then`: the plan stops. (Amendment A0: then the A1 step; `then`
+  is `round20b`.)
 * **`round20b`** (`plan20b.json`, state `server-run20b`; the user starts it after A1): a limited S0
   (`tests/server/test_plan20.py` and the round 20 runner tests; no repro check), then phase 1bp
   with `config_dir` `configs/gomea/phase1bp-gpg` (the full spec and the 3 GP-GOMEA manifests; an
@@ -480,3 +487,70 @@ W = min(11, floor((65,536 − 6,553) / per-run MB)) (`resources.py`, round 19 `e
 * One population size and one setting for each tool; no tuning.
 * SB: no CPU-matched or size-limited arm (decisions 8 and 9), so a better SB-LS test NMSE does
   not show that SB is worth its CPU.
+
+## Amendment A0 (2026-12-11, before any result)
+
+**Origin: the user** (2026-12-11, relayed by the coordinator). The user is away for the weekend
+and said: "yes, build it and go with your recommendations". The user decided the mechanism, the
+fallbacks and the chain; the agent wrote the exact rules below (agent recommendations, approved
+with that answer). No run of round 20 or round 21 existed.
+
+**What changes.** Only the time and the way the A1 values are set, and the start of the plans.
+The arms, the argv, the seeds, the datasets, the budgets, the families and the report rules do
+not change.
+
+1. **One chain, no human step:** `round20` → `round20b` → `round20c` → `round21`
+   (`plan20.json` `then: round20b`; `plan20b.json` `then: round20c`; `plan20c.json`
+   `then: round21`). One chain lock (`server-run20/chain.lock`) for the 4 plans, so never two
+   plans at the same time. Each plan writes its summary, final bundle and `DONE`, then starts
+   the next. Round 21 keeps its guard `plan-done:round20c`; `DONE` of round20c exists before the
+   chain starts round 21. A stopped plan does not start the next one (`stop.sh`).
+2. **Failed runs and failed steps do not stop the chain.** A failed probe run, a failed D1
+   check, a failed S0 or a failed A1 step is recorded. The chain goes on. Round 21 starts when
+   round20c is `DONE`.
+3. **The A1 step** (`a1`, a choice step of `round20` after S0; `tools/server/round20_a1.py`).
+   It reads the probe summaries and `progress.csv` of `phase1bp-probe`, the record
+   `server-run20/rdodiag-check.json`, and the provisional values of `configs/gomea/phase1bp/` and
+   `plan20c.json`. It writes `server-run20/a1.json` (every gate item 1 to 10, the probe numbers,
+   each rule input, each chosen value and each fallback reason; in the bundle of round20) and
+   `server-run20/a1-limits.json`. It changes no repository file. **It reads no NMSE or MSE
+   value** (the user's rule: no pilot NMSE): it removes each such key from a summary before use;
+   gate item 8 records only whether `val_nmse` is set.
+4. **How round20c uses the values.** The phase step of `plan20c.json` has
+   `"limits_from": "{results}/server-run20/a1-limits.json"`. The orchestrator copies
+   `configs/gomea/phase1bp/` to `server-run20c/phase1bp-limits/` and changes only
+   `mem_limit_mb` and `wall_cap_s` of the 4 SB manifests. Those manifests get the A1 value as
+   their `manifest_per_run_mb`, so W comes from `resources.py` with it. The manifest names do not
+   change, so the result directories do not change: the 270 GP-GOMEA runs of round20b have
+   their summaries and do not run again. When the file is missing or not valid, round20c uses the
+   provisional values and the log says why. It never blocks.
+
+**The rules (as coded).** LIMITS = 8,192; 12,288; 16,384; 20,480; 24,576; 28,672; 32,768;
+49,152 MB. pick(x) = the smallest value of LIMITS that is ≥ x (49,152 when x is above all).
+
+| Value | Rule |
+|---|---|
+| Probe peak | `ru_maxrss_kb` / 1,024 of SB-LS on Air or Tow, split 81. Usable when the status is "ok" (or "timeout": then a lower bound, recorded) and the peak is > 0. |
+| `gp-sb3-Air.json`, `gp-sb4-Tow.json` | pick(3 × the peak of that dataset). |
+| A failed SB probe run | Another status, or no peak: "failed at 24,576 MB". That manifest gets 49,152 MB (W 1). |
+| `gp-sb1-small.json` | 8,192 MB when the Air peak is ≤ 3,500 MB; else max(8,192, pick(3 × the Air peak)). No usable Air peak: the provisional value (recorded). |
+| `gp-sb2-small-100K.json` | The `gp-sb1-small.json` value; pick(1.5 × that value) when the Air or the Tow run "grows faster than the evaluations". `progress.csv` has no memory column, so the rule uses the elitist size `best_size`: with the last row (E1, S1) and the first row with evals ≥ E1 / 2 (E0, S0), k = ln(S1 / S0) / ln(E1 / E0); "grows faster" is k > 1. No k for both runs: "not faster" (recorded). No usable Air peak: the provisional value. |
+| Seconds per evaluation | From `progress.csv`: the last row (E1, T1) and the last row with evals ≤ E1 − 5,000 (else the first row): (T1 − T0) / (E1 − E0). |
+| Expected run time at budget B | `wall_s` + max(0, B − E1) × the seconds per evaluation. |
+| Wall cap | max(provisional cap, 3 × the longest expected run of the manifest, rounded up to a whole hour). Air and Tow manifests: their dataset at 100,000. `gp-sb1-small.json`: Air at 20,000. `gp-sb2-small-100K.json`: Air at 100,000 (Air has more rows than each small dataset). Never below the provisional cap. No numbers, or a failed probe run: the provisional cap. |
+| W | From `resources.py` at the start of round20c, with the A1 per-run MB. On the server: 8,192 → 7; 12,288 → 4; 16,384 → 3; 20,480 to 28,672 → 2; 32,768 and 49,152 → 1. |
+| GPG-SIZE heights | No change (decision 7), also when gate item 7 fails; the record says so. |
+| Gate items 1–4, 6, 8, 9 | Recorded (pass or fail, and the runs). A failure never stops the chain. |
+| Missing value | The provisional value of that manifest, with the reason. |
+| The script fails | The record has the error; there is no `a1-limits.json`; round20c uses the provisional values (logged). |
+
+**Why "never below the provisional cap".** The cap is a guard. A cap below the provisional
+value saves no time for a normal run, and it can stop a slow normal run.
+
+**The fourth plan of the A1 table** ("the user may split Tow into its own plan"): not used. The
+user is away; Tow stays in round20c.
+
+**Risks (agent).** The growth proxy uses the elitist size, not memory. A small dataset with a
+larger peak than Air (for example Dow, with 57 features) is not measured; the local smoke peaks
+(Dow 2,154 MB at 20,000) are under the 8,192 MB value. When the Air probe fails, the small
+manifests keep 8,192 MB. A run that hits its memory limit counts as infinitely bad.

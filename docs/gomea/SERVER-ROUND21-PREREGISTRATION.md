@@ -9,6 +9,9 @@ pre-registration and the cost), with the condition "I want the round 21 not to d
 the round 21 code while round 20 runs (`SERVER-RUN.md`, "Round 21").
 **Amendment A1 (2026-12-10, revised 2026-12-11, before any result):** the effect size and the
 verdict rule changed (see "Amendment A1" at the end). The user approved it.
+**Start by the chain (2026-12-11; round 20 amendment A0):** the chain of round 20
+(round20 → round20b → round20c → round21) starts this round when round20c is `DONE`. No person
+starts it. The guard `plan-done:round20c` stays. No rule of this round changes.
 
 **The user's question (2026-12-10):** "Can we see if larger population increases the accuracy of
 linkage learning? How can we test that theory fairly now?" The user then approved the
