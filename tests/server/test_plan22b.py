@@ -1,10 +1,11 @@
 """Server round 22b (phase 1bs, level B of round 21 for maj5, DRAFT): the plan plan22b.json,
 the manifest of 1bs and the report round22b_report.py, as SERVER-ROUND22B-PREREGISTRATION.md
-registers them with the agent's recommended defaults (D1-D7).
+registers them with the decisions D1-D9 of the user (2026-12-15).
 
 Phase 1bs: LT-B and RT at fixed N = 16, 256 and 1,024 in the full MOSES loop on maj5 (the round
-12 Boolean base argv with `--gomea-pop-size N` in place of the dynamic population), -m 100,000,
-fresh seeds 22001-22040: 240 runs. round22 chains to round22b; the guard "plan-done:round22"
+12 Boolean base argv with `--gomea-pop-size N` in place of the dynamic population), and the
+reference arms LTB-DYN and RT-DYN (the round 12 base with the dynamic population; D7), -m 300,000
+(D3), fresh seeds 22001-22040: 320 runs. round22 chains to round22b; the guard "plan-done:round22"
 stops a start while round 22 is not DONE. Fake runners and made-up summaries only."""
 
 import json
@@ -32,11 +33,17 @@ M = load_manifest(Q / "bool.json")
 PLAN = json.loads((SERVER / "plan22b.json").read_text())
 NS = (16, 256, 1024)
 SEEDS = list(range(22001, 22041))
-ARMS = [f"{f}-N{n}" for n in NS for f in ("LTB", "RT")]
+FIXED = [f"{f}-N{n}" for n in NS for f in ("LTB", "RT")]
+ARMS = FIXED + ["LTB-DYN", "RT-DYN"]
 
 
 def load(p):
     return json.loads(Path(p).read_text())
+
+
+def csv_rows(p):
+    import csv
+    return list(csv.DictReader(Path(p).open()))
 
 
 def base_argv(fos: str) -> list[str]:
@@ -48,14 +55,14 @@ def base_argv(fos: str) -> list[str]:
 # ---- the manifest
 
 
-def test_the_manifest_is_maj5_240_runs_fresh_seeds():
+def test_the_manifest_is_maj5_320_runs_fresh_seeds():
     assert M["name"] == "phase1bs-maj5" and M["phase"] == 1
     assert M["tasks"] == {"maj5": {"argv": ["-H", "maj", "-k", "5"], "target_raw": 0}}
     assert M["common_argv"] == ["-l", "WARN"] and M["seeds"] == SEEDS
-    assert M["budget"] == {"argv": ["-m", "100000"], "kind": "evaluations"}
+    assert M["budget"] == {"argv": ["-m", "300000"], "kind": "evaluations"}
     assert M["wall_cap_s"] == 43200 and list(M["arms"]) == ARMS
     runs = expand_runs(M)
-    assert len(runs) == 240 and len({r["run_id"] for r in runs}) == 240
+    assert len(runs) == 320 and len({r["run_id"] for r in runs}) == 320
     assert sorted(f.name for f in Q.iterdir()) == ["bool.json", "spec.json"]
 
 
@@ -90,6 +97,13 @@ def test_each_arm_is_the_round_12_base_with_a_fixed_n(n):
     assert "--gomea-restarts" not in a and "-e" not in a and "-g" not in a  # the full loop
 
 
+def test_the_reference_arms_are_the_round_12_base_with_the_trace():
+    for fos, name in (("lt-b", "LTB-DYN"), ("rt", "RT-DYN")):
+        assert M["arms"][name]["argv"] == base_argv(fos) + ["--gomea-trace", "1"]
+    a, b = M["arms"]["LTB-DYN"]["argv"], M["arms"]["RT-DYN"]["argv"]
+    assert [(x, y) for x, y in zip(a, b, strict=True) if x != y] == [("lt-b", "rt")]
+
+
 @pytest.mark.parametrize("arm", ARMS)
 def test_every_command_line_parses_with_the_real_cli(arm):
     from test_plan19 import cli
@@ -97,9 +111,12 @@ def test_every_command_line_parses_with_the_real_cli(arm):
     r = next(x for x in expand_runs(M) if x["arm"] == arm)
     pp, ns = cli(r["argv"])
     gp = pp.gomea_params
-    assert ns.opt_algo == "gomea" and ns.max_evals == 100000
+    assert ns.opt_algo == "gomea" and ns.max_evals == 300000
     assert gp.fos == ("lt-b" if arm.startswith("LTB") else "rt")
-    assert not gp.dynamic() and gp.pop_size == int(arm.split("-N")[1])
+    if arm.endswith("-DYN"):
+        assert gp.dynamic()
+    else:
+        assert not gp.dynamic() and gp.pop_size == int(arm.split("-N")[1])
     assert gp.trace is True and gp.max_evals_per_deme is None  # 0 on the command line: no cap
 
 
@@ -147,10 +164,20 @@ def test_the_report_finds_ltb_better_and_growth(tmp_path):
             return -(1 if arm.startswith("LTB") else 3) - (s % 2)
         return -2.0
     v, out = _report(tmp_path, err)
-    assert v["runs"] == v["expected_runs"] == 240 and v["failed"] == 0
+    assert v["runs"] == v["expected_runs"] == 320 and v["failed"] == 0
     assert v["primary"] == {"P1-interaction": "grows", "P2-ltb-vs-rt-N1024": "LT-B better"}
     assert v["secondary_S1"] == {"S1-ltb-vs-rt-N16": "tie", "S1-ltb-vs-rt-N256": "tie"}
-    assert v["median_demes"]["LTB-N16"] == 3
+    assert v["median_demes"]["LTB-N16"] == v["median_demes"]["RT-DYN"] == 3
+    agg = {r["arm"]: r for r in csv_rows(out / "aggregate.csv")}
+    assert set(agg) == set(ARMS) and agg["LTB-DYN"]["runs"] == "40"
+    desc = {r["contrast"]: r for r in csv_rows(out / "descriptive.csv")}
+    assert set(desc) == {"S3-LTB-N1024-vs-N16", "S3-RT-N1024-vs-N16",
+                         "R-LTB-DYN-vs-RT-DYN", "R-LTB-N1024-vs-LTB-DYN",
+                         "R-RT-N1024-vs-RT-DYN"}
+    assert {r["verdict"] for r in desc.values()} == {"descriptive"}
+    assert all(r["pairs"] == "40" for r in desc.values())
+    runs = {r["arm"]: r for r in csv_rows(out / "runs.csv")}
+    assert runs["LTB-DYN"]["n"] == "dynamic"
     import csv
     rows = list(csv.DictReader((out / "primary.csv").open()))
     assert [r["pairs"] for r in rows] == ["40", "40"]
@@ -204,7 +231,8 @@ def test_the_plan_is_the_phase_then_the_report():
     assert r["record"] == "{state}/round22b-report/verdict.json" and "timeout_s" not in r
     assert (REPO / r["argv"][1]).is_file()
     d = PLAN["description"]
-    assert "DRAFT, not approved" in d and "240 runs" in d and "about 4-9 h" in d
+    assert "DRAFT, not approved" in d and "320 runs" in d and "about 14-35 h" in d
+    assert "300,000" in d and "decided by the user on 2026-12-15" in d
 
 
 def test_round22_chains_to_round22b():

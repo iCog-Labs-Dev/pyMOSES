@@ -1,7 +1,9 @@
 # Server round 22b (level B for maj5): pre-registration (2026-12-15)
 
-**Status: DRAFT, not approved. Do not start.** The configs and the plan use the agent's
-recommended defaults for the decisions D1 to D9 (below). The user decides each one.
+**Status: DRAFT, not approved. Do not start.** The decisions D1 to D9 were decided by the user
+on 2026-12-15 ("Go with your recommendations"), with two changes: D3 = 300,000 evaluations and
+D7 = add the two reference arms. The configs and the plan use these decisions. The status stays
+DRAFT until the RV16 review is done and the user approves the push.
 
 Phase `phase1bs`, plan `round22b` (`tools/server/plan22b.json`, state `server-run22b/`). Branch
 `build/round22-rt`. `round22` chains to `round22b` (`"then": "round22b"`). The guard
@@ -18,6 +20,7 @@ execution."
 | Level B as "the full MOSES loop with larger demes" | Round 21 pre-registration, "Decision rule (level B)" (the coordinator's proposal, approved 2026-12-10) |
 | A second plan after round 22, its guard and its chain | The coordinator (2026-12-15) |
 | The design: arms, budget, seeds, metric, verdict rule, report, estimate (D1 to D9) | Agent proposal |
+| The decisions D1 to D9 (D3 = 300,000, D5 = P1 and P2, D7 = the reference arms, D9 = the chain; the others as recommended) | The user, 2026-12-15 ("Go with your recommendations") |
 
 ## Why
 
@@ -42,23 +45,28 @@ execution."
 3. How do N and the FOS change the solved runs, the evaluations to target, the demes per run
    and the CPU?
 
-## Design (recommended defaults; see the decisions)
+## Design (as decided; see "Decisions")
 
-* **Arms (6):** LTB-N16, RT-N16, LTB-N256, RT-N256, LTB-N1024, RT-N1024.
+* **Arms (8):** LTB-N16, RT-N16, LTB-N256, RT-N256, LTB-N1024, RT-N1024, and the reference arms
+  LTB-DYN and RT-DYN (D7).
 * **Argv:** the round 12 Boolean base (`configs/gomea/phase1bg/bool.json`, arms LTB and RT) with
   `--gomea-pop-size N` in place of `--gomea-pop-size dynamic --hc-fraction-of-nn 0.05`, plus
   `--gomea-trace 1`:
 
       -l WARN -H maj -k 5 -a gomea --gomea-fos lt-b|rt --gomea-pop-size N
       --gomea-skip-inactive 0 --gomea-max-evals-per-deme 0 --gomea-genotype-memo 1
-      --knob-probe-baseline reduced --gomea-trace 1 -m 100000 -r SEED
+      --knob-probe-baseline reduced --gomea-trace 1 -m 300000 -r SEED
 
   The runner adds `--gomea-log`. No `-e`, no `-g 1` and no `--gomea-restarts`: this is the full
   loop. LT-B and RT of the same N differ in the FOS value only (a test checks this).
-* **Budget:** `-m 100000` evaluations (the level A budget), no time limit, wall cap 43,200 s.
+* **The reference arms (D7):** the round 12 Boolean base unchanged (`--gomea-pop-size dynamic
+  --hc-fraction-of-nn 0.05`), plus `--gomea-trace 1`. They are the current Boolean base. They
+  are descriptive only; they are in no verdict.
+* **Budget (D3):** `-m 300000` evaluations (3 times the level A budget, so that a run at
+  N = 1,024 has more demes), no time limit, wall cap 43,200 s.
 * **Seeds:** 22001–22040 (40 pairs). No other manifest uses them (a test checks this). A pair is
-  one seed: the 6 arms of a seed start from the same MOSES seed.
-* **Manifest:** `configs/gomea/phase1bs/bool.json` (240 runs; code commit `523eaf8`, as the 14
+  one seed: the 8 arms of a seed start from the same MOSES seed.
+* **Manifest:** `configs/gomea/phase1bs/bool.json` (320 runs; code commit `523eaf8`, as the 14
   other Boolean manifests; this branch does not change `pymoses`).
 
 ## Metric and verdict rule (the round 21 rule with amendment A1)
@@ -74,6 +82,8 @@ execution."
   G ≤ 0.9 (or ≥ 1.111) and the same sign for the signed-rank statistic; "undecided" when more
   than 25 % of the pairs have a failed run, or no pair finished.
 * **Secondary S1 (Holm across 2):** LT-B against RT at N = 16 and at N = 256, the same rule.
+* **Descriptive R (the reference arms, raw p, no verdict):** LTB-DYN against RT-DYN, LTB-N1024
+  against LTB-DYN, RT-N1024 against RT-DYN.
 * **Descriptive:** S3 (N = 1,024 against N = 16 within each FOS); per arm the solved runs, the
   mean and median error, the evaluations to target, the demes per run (the "end" events), the
   generations, the improvement rate, the size and the CPU.
@@ -90,23 +100,26 @@ execution."
 
 | Outcome | What the agent proposes |
 |---|---|
-| P2 "LT-B better" | Learned linkage pays at N = 1,024 in the loop. Next: compare LTB-N1024 with the current base (the dynamic population) before any change. |
+| P2 "LT-B better" | Learned linkage pays at N = 1,024 in the loop. Read the descriptive R (LTB-N1024 against LTB-DYN); a change of the base needs a confirmation round. |
 | P1 "grows", P2 "tie" | The growth comes from the small-N side. No change. |
 | Both "tie" | The level A gain does not survive in the full loop at this budget. Stop the N line for maj5. |
 | P2 "LT-B worse" or P1 "shrinks" | Keep the current base; report the mechanism (demes, improvement rate). |
 | "undecided" | Report the failed runs; the user decides on a repeat. |
 
-## Decisions for the user (agent recommendation first)
+## Decisions (decided by the user, 2026-12-15: "Go with your recommendations")
 
-| # | Decision | Recommendation (built) | Other options |
+The column "Decided" is the user's decision. D3 and D7 differ from the agent's first
+recommendation; the user chose the other option.
+
+| # | Decision | Decided | Other options (not chosen) |
 |---|---|---|---|
 | D1 | Base argv | The round 12 Boolean base (1bg) with a fixed N and `--gomea-trace 1` | The level A argv in the loop (no `--gomea-max-evals-per-deme 0`, no `--knob-probe-baseline reduced`) |
 | D2 | N values | 16, 256 and 1,024 (as level A) | add 4,096; drop 256 |
-| D3 | Budget | 100,000 evaluations (as level A; about 1–3 demes per run at N = 1,024) | 300,000 (more demes at N = 1,024; about 3 times the cost) |
+| D3 | Budget | **300,000 evaluations** (more demes at N = 1,024; about 3 times the cost) | 100,000 (as level A; about 1–3 demes per run at N = 1,024; the agent's first recommendation) |
 | D4 | Seeds and size | 40 seeds (22001–22040), no extension | 80 seeds (22001–22080) |
 | D5 | Primary family | P1 and P2, Holm across 2 | P1 only (as level A); P2 only |
 | D6 | Metric | Wrong rows + 1 of the best program (as level A) | evaluations to target (unsolved = infinite) |
-| D7 | A reference arm of the current base (dynamic population) | No (the question is LT-B against RT at a fixed N) | Add LTB-DYN and RT-DYN, descriptive (80 runs, about 15 CPU-h) |
+| D7 | Reference arms of the current base (dynamic population) | **Add LTB-DYN and RT-DYN, descriptive** (80 runs) | No reference arms (the agent's first recommendation) |
 | D8 | Per-deme cap | None (`--gomea-max-evals-per-deme 0`, as the round 12 base) | a cap of 2,000 or budget/10 |
 | D9 | When it runs | Chained after round 22 (`round22` → `round22b`), no human step | Its own start after the round 22 results |
 
@@ -114,17 +127,22 @@ execution."
 
 * **Round 21 maj5 (one frozen deme, 100,000 evaluations):** a median of about 700 s CPU per
   run, at most 0.30 h; 40.7 CPU-h for 240 runs. No run failed (3,072 MB per run).
+* **The budget of 300,000:** at most 3 times the cost per run. A run that solves maj5 stops
+  early, so the real cost is lower.
 * **The full loop** builds a representation for each deme and shares the budget. Estimate 1–2
-  times the level A cost per run.
-* **The round: about 40–95 CPU-h, about 4–9 h with W 11** (3,072 MB per run; cgroup 65,536 MB,
-  CPU quota 12). Wall cap 43,200 s.
-* **Memory:** phase 1h's peak RSS was 368 MB at N = 1,024 (maj5). 3,072 MB is the default of the
-  Boolean manifests.
-* **Rounds 22 and 22b together:** about 180–265 CPU-h, about 24–35 h.
+  times the level A cost per evaluation.
+* **Per run:** about 0.5–1.2 CPU-h; the longest run at most about 1.8 h (0.30 h × 3 × 2), well
+  below the wall cap of 43,200 s (12 h).
+* **The round (320 runs): about 150–380 CPU-h, about 14–35 h with W 11** (3,072 MB per run;
+  cgroup 65,536 MB, CPU quota 12).
+* **Memory:** phase 1h's peak RSS was 368 MB at N = 1,024 and 132,000 scorer calls (maj5). At
+  300,000 evaluations a deme with the memo is expected below about 1 GB. 3,072 MB is the
+  default of the Boolean manifests.
+* **Rounds 22 and 22b together:** about 260–550 CPU-h, about 32–61 h.
 
 ## Plan (`tools/server/plan22b.json`)
 
-1. **phase1bs:** `configs/gomea/phase1bs/bool.json` (240 runs), then `phase_report.py` with the
+1. **phase1bs:** `configs/gomea/phase1bs/bool.json` (320 runs), then `phase_report.py` with the
    descriptive spec.
 2. **report:** `tools/gomea/round22b_report.py --results {results} --out
    {state}/round22b-report` (a choice step; the record is `verdict.json`).
@@ -138,14 +156,17 @@ execution."
 * `configs/gomea/phase1bs/` (`bool.json`, `spec.json`), `tools/gomea/round22b_report.py`,
   `tools/server/plan22b.json`, `"then": "round22b"` in `plan22.json`, the plan name `round22b`
   in `chain.py` and `_common.sh`, one help line in each server script.
-* `tests/server/test_plan22b.py` (fake runners and made-up summaries only): 240 runs; the argv
-  is the round 12 base with a fixed N; LT-B and RT differ in the FOS only; fresh seeds; each
+* `tests/server/test_plan22b.py` (fake runners and made-up summaries only): 320 runs; the argv
+  is the round 12 base with a fixed N, or the round 12 base unchanged for the reference arms;
+  LT-B and RT differ in the FOS only; fresh seeds; each
   command line parses with the real CLI; the report verdicts on made-up runs ("grows" and "LT-B
-  better"; "tie"; "undecided" with 11 of 40 failed pairs); Holm across 2; the plan, the guard,
+  better"; "tie"; "undecided" with 11 of 40 failed pairs); Holm across 2; the descriptive R
+  rows of the reference arms; the plan, the guard,
   and the chain from round 22.
 
 ## Limits
 
 * One problem (maj5) and one budget. A tie means "no effect shown", not "no effect".
-* At N = 1,024 and 100,000 evaluations a run has few demes, so the "full loop" is short (D3).
-* No local smoke: this machine runs no MOSES search. The arms have not run in this form before.
+* At N = 1,024 a deme costs much; at 300,000 evaluations a run still has only a few demes.
+* No local smoke (the user's rule: no MOSES runs on the local machine). The arms have not run in
+  this form before.

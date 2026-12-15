@@ -981,3 +981,16 @@ user confirms it.
   rounded up to a whole hour)): Tow ≤ 345,600 s (96 h), the other SB manifests ≤ 72,000 s (20 h).
   `a1.json` records when the ceiling applied, with the uncapped value. A run that reaches the cap
   counts as failed; the chain goes on.
+* **Round 22 decisions (2026-12-15), origin: the user** (relayed by the coordinator: "Go with
+  your recommendations"): (1) the train-test gap stays descriptive only; (2) the disk minimums
+  before the start are 5 GB free in `/tmp` and 20 GB free on the volume of `../gomea-results`;
+  (3) no local smoke (the user's rule: no MOSES runs on the local machine); (4) no Dow pair at
+  100,000. `SERVER-ROUND22-PREREGISTRATION.md` stays DRAFT until the RV16 review is done and the
+  user approves the push. These are decisions on open items, not an approval of the round.
+* **Round 22b (level B for maj5) decisions (2026-12-15), origin: the user** (the request "Add the
+  Level B for the maj5 in the next rounds of execution", then "Go with your recommendations"):
+  D3 budget 300,000 evaluations; D5 primary family P1 (the interaction) and P2 (LT-B against RT
+  at N = 1,024), Holm across 2; D7 add the reference arms LTB-DYN and RT-DYN (the current Boolean
+  base with the dynamic population, descriptive); D9 keep the chain round22 -> round22b; D1, D2,
+  D4, D6 and D8 as the agent recommended. 320 runs. `SERVER-ROUND22B-PREREGISTRATION.md` stays
+  DRAFT until the RV16 review is done and the user approves the push.

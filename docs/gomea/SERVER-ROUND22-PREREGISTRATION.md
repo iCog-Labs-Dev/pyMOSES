@@ -1,6 +1,8 @@
 # Server round 22: pre-registration (2026-12-15)
 
-**Status: DRAFT, not approved. Do not start.**
+**Status: DRAFT, not approved. Do not start.** The open decisions were decided by the user on
+2026-12-15 ("Go with your recommendations"; see "Decisions"). The status stays DRAFT until the
+RV16 review is done and the user approves the push.
 
 Phase `phase1br`, plan `round22` (`tools/server/plan22.json`, state `server-run22/`). The branch
 `build/round22-rt` is on top of `build/round21-on-20` (`e58e8ee`). Round 22 changes no round 20
@@ -22,7 +24,8 @@ pre-registration ("Use a subagent to continue with the pre-regisration").
 | What each outcome changes (no automatic adoption) | The coordinator's proposal |
 | One plan with S0, the guard `plan-done:round21`, the disk check | The coordinator's proposal |
 | The train–test gap as a descriptive item (not a test) | Agent (the log-ratio test needs a positive metric; see "Contrasts") |
-| The estimate, the configs, the spec, the tests, the minimum free space | Agent-written |
+| The estimate, the configs, the spec, the tests | Agent-written |
+| The decisions 1 to 4 (the gap descriptive, the disk minimums, no local smoke, no Dow pair at 100K) | The user, 2026-12-15 ("Go with your recommendations") |
 
 ## Why
 
@@ -174,7 +177,7 @@ Each verdict comes with training NMSE, size, CPU and the train–test gap.
   device" (round 21 `pytest.log`: 19 failed, an INTERNALERROR on write). The results volume had
   about 188 GB free, so the full disk was `/tmp`.
 * Before the start: `rm -rf /tmp/pytest-of-jovyan`, then a disk check with a minimum free space
-  (agent choice: 5 GB in `/tmp` and 20 GB on the volume of `../gomea-results`).
+  (5 GB in `/tmp` and 20 GB on the volume of `../gomea-results`; decision 2).
 
 ## Implementation (branch `build/round22-rt`)
 
@@ -200,5 +203,14 @@ Each verdict comes with training NMSE, size, CPU and the train–test gap.
 * RT draws its tree from the GOM random stream, so the RT run and its partner do not share the
   random numbers after the first tree. The pairs share the split, the seed and the data only.
 * One seed per split and 10 splits per dataset. A small effect (less than 10 %) is a tie by rule.
-* No local smoke runs before the server round (no new code). The combination of RT with the
-  BASE-TLS flags has not run before.
+* No local smoke runs before the server round (decision 3: the user's rule, no MOSES runs on the
+  local machine). The combination of RT with the BASE-TLS flags has not run before.
+
+## Decisions (decided by the user, 2026-12-15: "Go with your recommendations")
+
+| # | Decision | Decided |
+|---|---|---|
+| 1 | The train–test gap | Descriptive only (`aggregate.csv`, `median_train_test_gap`); not in the family S |
+| 2 | The disk minimums before the start | 5 GB free in `/tmp`, 20 GB free on the volume of `../gomea-results` |
+| 3 | A local smoke before the push | No (the user's rule: no MOSES runs on the local machine) |
+| 4 | Dow at 100,000 | No Dow pair at 100,000 (round 16 ran BASE-TLS-100K on Dow; round 22 does not pair it) |

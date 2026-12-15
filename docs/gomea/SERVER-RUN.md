@@ -2308,6 +2308,8 @@ start while round 20 is not done.
 
 ## Round 22 (DRAFT, not approved; do not start)
 
+Rounds 22 and 22b together: about 260-550 CPU-h, about 32-61 h (agent estimate).
+
 The twenty-second round (`SERVER-ROUND22-PREREGISTRATION.md`) has one phase, 1br: RT in place of
 LT-B in the full BASE-TLS loop. The arms are the round 16 BASE-TLS arm with `--gomea-fos rt` in
 place of `--gomea-fos lt-b`: BASE-TLS-RT at 20,000 evaluations on 7 datasets and
@@ -2347,7 +2349,7 @@ a summary is missing, the step is skipped with the reason in the log.
 
        rm -rf /tmp/pytest-of-jovyan
 
-4. Check the free space:
+4. Check the free space (the user's decision, 2026-12-15):
 
        df -h /tmp ../gomea-results
 
@@ -2391,11 +2393,12 @@ Wall cap: 36,000 s for each run, as round 16. A run that reaches its cap counts 
 ## Round 22b (DRAFT, not approved; do not start; round22 chains to it)
 
 The round (`SERVER-ROUND22B-PREREGISTRATION.md`) is level B of round 21 for maj5: LT-B and RT at
-fixed N = 16, 256 and 1,024 in the full MOSES loop, `-m 100000`, seeds 22001-22040. One phase,
-1bs (`configs/gomea/phase1bs/bool.json`, 240 runs), then the report step
+fixed N = 16, 256 and 1,024 in the full MOSES loop, and the reference arms LTB-DYN and RT-DYN
+(the current Boolean base with the dynamic population), `-m 300000`, seeds 22001-22040. One
+phase, 1bs (`configs/gomea/phase1bs/bool.json`, 320 runs), then the report step
 (`tools/gomea/round22b_report.py`, into `../gomea-results/server-run22b/round22b-report/`).
 
-The agent estimate (before any run) is about 40-95 CPU-h, **about 4-9 h with W 11** (3,072 MB
+The agent estimate (before any run) is about 150-380 CPU-h, **about 14-35 h with W 11** (3,072 MB
 per run, wall cap 43,200 s). The plan is **round22b** (`tools/server/plan22b.json`). Its state is
 in `../gomea-results/server-run22b/`.
 

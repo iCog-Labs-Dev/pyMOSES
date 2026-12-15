@@ -16,7 +16,9 @@ RES/<phase>/<name>-<hash>/runs/ and writes into OUT:
   * P2, LT-B against RT at N = 1,024: d = log(e~(LTB-N1024) / e~(RT-N1024)); the verdicts
     "LT-B better", "LT-B worse", "tie", "undecided".
 * `secondary.csv`: S1, LT-B against RT at N = 16 and N = 256 (Holm across 2, the same rule).
-* `descriptive.csv`: S3, N = 1,024 against N = 16 within each FOS (raw p, no verdict).
+* `descriptive.csv` (raw p, no verdict): S3, N = 1,024 against N = 16 within each FOS; and R,
+  the reference arms of the current base with the dynamic population (decision D7, the user,
+  2026-12-15): LTB-DYN against RT-DYN, LTB-N1024 against LTB-DYN, RT-N1024 against RT-DYN.
 * `aggregate.csv`, `runs.csv` and `verdict.json`.
 
 The statistics are those of round 21 with amendment A1 (`round21_report`: the paired Wilcoxon
@@ -42,6 +44,9 @@ from benchmarks.gomea.manifest import manifest_hash  # noqa: E402
 from benchmarks.gomea.stats import holm  # noqa: E402
 
 PROBLEM = "maj5"
+# round21_report reads N from the arm name ("<FOS>-N<n>"); the dynamic-population arms get an
+# alias with N = 0 inside the report only. Their rows keep the real arm name.
+DYN = {"LTB-DYN": "LTB-N0", "RT-DYN": "RT-N0"}
 CONFIG = REPO / "configs" / "gomea" / "phase1bs"
 
 
@@ -66,7 +71,11 @@ def load_runs(d: Path) -> list[dict]:
     for f in sorted(d.glob("runs/*/summary.json")):
         s = json.loads(f.read_text())
         ev = f.with_name("events.jsonl")
-        rec = r21.run_record(s, r21._events(ev), False)
+        arm = s["arm"]
+        rec = r21.run_record({**s, "arm": DYN.get(arm, arm)}, r21._events(ev), False)
+        rec["arm"] = arm
+        if arm in DYN:
+            rec["n"] = "dynamic"
         rec["demes"] = _demes(ev)
         runs.append(rec)
     return runs
@@ -116,11 +125,19 @@ def descriptive(pairs: dict) -> list[dict]:
                  r21._failed_text(r21.failed_of(pairs, (f"{fos}-N1024", f"{fos}-N16"))))
         r["verdict"] = "descriptive"
         rows.append(r)
+    for a, b in (("LTB-DYN", "RT-DYN"), ("LTB-N1024", "LTB-DYN"), ("RT-N1024", "RT-DYN")):
+        r = _row(f"R-{a}-vs-{b}", *r21.ratio_contrast(PROBLEM, pairs, a, b),
+                 r21._failed_text(r21.failed_of(pairs, (a, b))))
+        r["verdict"] = "descriptive"
+        rows.append(r)
     return rows
 
 
 def aggregate(runs: list[dict]) -> list[dict]:
-    rows, _ = r21.aggregate(runs)
+    back = {v: k for k, v in DYN.items()}
+    rows, _ = r21.aggregate([{**r, "arm": DYN.get(r["arm"], r["arm"])} for r in runs])
+    for row in rows:
+        row["arm"] = back.get(row["arm"], row["arm"])
     by_arm: dict = {}
     for r in runs:
         by_arm.setdefault(r["arm"], []).append(r)

@@ -138,6 +138,50 @@
         "--gomea-trace",
         "1"
       ]
+    },
+    "LTB-DYN": {
+      "argv": [
+        "-a",
+        "gomea",
+        "--gomea-fos",
+        "lt-b",
+        "--gomea-pop-size",
+        "dynamic",
+        "--hc-fraction-of-nn",
+        "0.05",
+        "--gomea-skip-inactive",
+        "0",
+        "--gomea-max-evals-per-deme",
+        "0",
+        "--gomea-genotype-memo",
+        "1",
+        "--knob-probe-baseline",
+        "reduced",
+        "--gomea-trace",
+        "1"
+      ]
+    },
+    "RT-DYN": {
+      "argv": [
+        "-a",
+        "gomea",
+        "--gomea-fos",
+        "rt",
+        "--gomea-pop-size",
+        "dynamic",
+        "--hc-fraction-of-nn",
+        "0.05",
+        "--gomea-skip-inactive",
+        "0",
+        "--gomea-max-evals-per-deme",
+        "0",
+        "--gomea-genotype-memo",
+        "1",
+        "--knob-probe-baseline",
+        "reduced",
+        "--gomea-trace",
+        "1"
+      ]
     }
   },
   "seeds": [
@@ -185,7 +229,7 @@
   "budget": {
     "argv": [
       "-m",
-      "100000"
+      "300000"
     ],
     "kind": "evaluations"
   },
