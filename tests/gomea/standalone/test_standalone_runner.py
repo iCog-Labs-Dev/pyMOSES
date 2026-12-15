@@ -211,7 +211,11 @@ def test_every_committed_manifest_expands_to_the_jobs_of_5fdd335(tmp_path):
             jobs = runner.expand(m, Path("/o"), REPO)
             assert jobs and all(j.get(key) is True for j in jobs), f
             m.pop(key)
-            want = [{k: v for k, v in j.items() if k != key} for j in jobs]
+            # server round 23: the arm key "profiler" (1bt) is new too; it goes the same way
+            drop = {key, "profiler", "profiler_requested"}
+            for a in m["arms"].values():
+                a.pop("profiler", None)
+            want = [{k: v for k, v in j.items() if k not in drop} for j in jobs]
             assert want == runner.expand(m, Path("/o"), REPO)
             t = tmp_path / "without-anytime" / f.parent.name / f.name
             t.parent.mkdir(parents=True, exist_ok=True)
