@@ -2306,7 +2306,7 @@ requirement `plan-done:round20c` enforces this in code (review F2 and F3). The s
 pull the round 21 code while round 20 runs. The guard cannot stop a pull, but it stops a round 21
 start while round 20 is not done.
 
-## Round 22 (DRAFT, not approved; do not start)
+## Round 22 (approved by the user, 2026-12-15; round22 chains to round22b)
 
 Rounds 22 and 22b together: about 260-550 CPU-h, about 32-61 h (agent estimate).
 
@@ -2318,7 +2318,7 @@ BASE-TLS-RT-100K at 100,000 on 6 (no Dow). 130 MOSES runs, splits 81-90.
 The agent estimate (before any run) is about 140 CPU-h (110-170), **about 20 h (18-26 h) with S0,
 W 11 and 7**. The round is one plan, **round22** (`tools/server/plan22.json`). Its state is in
 `../gomea-results/server-run22/`. No plan starts it. When it ends, it starts **round22b**
-(level B for maj5, DRAFT; `SERVER-ROUND22B-PREREGISTRATION.md`; see "Round 22b", below).
+(level B for maj5; `SERVER-ROUND22B-PREREGISTRATION.md`; see "Round 22b", below).
 
 **The plan steps:**
 
@@ -2337,7 +2337,7 @@ a summary is missing, the step is skipped with the reason in the log.
 
        bash tools/server/status.sh --plan round21
 
-   It must show `DONE`. Two rounds never run at the same time. Do not pull the round 22 code
+   It must show `DONE`. Two rounds never run at the same time. Do not get the round 22 code
    (step 5) while a round 20 or round 21 plan runs. **A code guard also checks this:**
    `plan22.json` has `"requires": ["plan-done:round21"]`. While
    `../gomea-results/server-run21/DONE` does not exist, the orchestrator runs no step, writes no
@@ -2356,8 +2356,10 @@ a summary is missing, the step is skipped with the reason in the log.
    `/tmp` must have at least 5 GB free, and the volume of `../gomea-results` at least 20 GB free.
    If not, free space first (old bundles, old pytest folders). Do not delete results of earlier
    rounds that are not in a bundle on the local machine.
-5. Update the clone to the branch commit that has this section:
+5. Get the branch. The server is on `build/round21-on-20`:
 
+       git fetch
+       git checkout build/round22-rt
        git pull --ff-only
 
 6. Run the set-up again:
@@ -2365,16 +2367,33 @@ a summary is missing, the step is skipped with the reason in the log.
        bash tools/server/setup.sh
 
    It must end with `SETUP OK`. The splits 81-90 are already built.
-7. Start the round:
+7. Check for old state. A left `server-run22/DONE` makes the chain skip round 22. Run:
+
+       ls -d ../gomea-results/server-run22 ../gomea-results/server-run22b
+
+   It must show "No such file or directory" for both. If one exists, move it aside. Never
+   delete it. Run this (it moves only the folders that exist):
+
+       ts=$(date +%s); for d in server-run22 server-run22b; do [ -e ../gomea-results/$d ] && mv ../gomea-results/$d ../gomea-results/$d.old-$ts; done
+
+   Then run the `ls -d` command again: both must be absent.
+8. Start the chain (round22, then round22b):
 
        bash tools/server/start.sh --plan round22
+
+9. Autostart for the whole chain. First remove the block of an earlier round, if any:
+
+       bash tools/server/uninstall_autostart.sh
+       bash tools/server/install_autostart.sh --plan round22
+
+   After a pod restart it resumes the first plan of the chain that is not `DONE` (round22 or
+   round22b). It does nothing when both plans are `DONE`.
 
 That is all. Do not run a separate smoke test on the server. **Bring back the final bundles of
 `server-run22/` and `server-run22b/`.** The first has all 130 runs and the report of 1br.
 
 **Following and stopping:** `status.sh`, `stop.sh` and `start.sh` with `--plan round22`;
-`tail -f ../gomea-results/server-run22/run.log`. Autostart: run `uninstall_autostart.sh`, then
-`install_autostart.sh --plan round22`. After a stop, `start.sh --plan round22` goes on from the
+`tail -f ../gomea-results/server-run22/run.log`. Autostart: step 9. After a stop, `start.sh --plan round22` goes on from the
 first step that is not done; runs with a `summary.json` do not run again.
 
 **S0 and the Boolean manifests:** this round does not change `pymoses`, `benchmarks` or
@@ -2390,7 +2409,7 @@ first step that is not done; runs with a `summary.json` do not run again.
 
 Wall cap: 36,000 s for each run, as round 16. A run that reaches its cap counts as infinitely bad.
 
-## Round 22b (DRAFT, not approved; do not start; round22 chains to it)
+## Round 22b (approved by the user, 2026-12-15; round22 chains to it)
 
 The round (`SERVER-ROUND22B-PREREGISTRATION.md`) is level B of round 21 for maj5: LT-B and RT at
 fixed N = 16, 256 and 1,024 in the full MOSES loop, and the reference arms LTB-DYN and RT-DYN

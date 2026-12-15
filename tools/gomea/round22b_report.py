@@ -1,4 +1,4 @@
-"""Server round 22b (phase 1bs, level B for maj5, DRAFT): the report of
+"""Server round 22b (phase 1bs, level B for maj5): the report of
 `SERVER-ROUND22B-PREREGISTRATION.md`.
 
 Usage (from the repository root; the plan's choice step `report`)::

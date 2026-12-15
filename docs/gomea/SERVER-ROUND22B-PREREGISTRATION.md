@@ -1,9 +1,10 @@
 # Server round 22b (level B for maj5): pre-registration (2026-12-15)
 
-**Status: DRAFT, not approved. Do not start.** The decisions D1 to D9 were decided by the user
-on 2026-12-15 ("Go with your recommendations"), with two changes: D3 = 300,000 evaluations and
-D7 = add the two reference arms. The configs and the plan use these decisions. The status stays
-DRAFT until the RV16 review is done and the user approves the push.
+**Status: approved by the user (2026-12-15):** "yes, fix them and push after the
+re-review" (after the RV16 review, `agent-reviews/self-build-round22-rt-2026-12-15.md`, and its
+fixes I1, I2 and N1). The decisions were decided by the user on 2026-12-15 ("Go with
+your recommendations"; see "Decisions"). D3 = 300,000 evaluations and D7 = the two reference arms.
+Round 22 chains to round 22b (`round22` → `round22b`).
 
 Phase `phase1bs`, plan `round22b` (`tools/server/plan22b.json`, state `server-run22b/`). Branch
 `build/round22-rt`. `round22` chains to `round22b` (`"then": "round22b"`). The guard

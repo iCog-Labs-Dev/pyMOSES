@@ -1,4 +1,4 @@
-"""Server round 22 (phase 1br, DRAFT): the plan plan22.json and the configuration of 1br, as
+"""Server round 22 (phase 1br): the plan plan22.json and the configuration of 1br, as
 SERVER-ROUND22-PREREGISTRATION.md registers them.
 
 Phase 1br: BASE-TLS-RT (the round 16 BASE-TLS argv with `--gomea-fos rt` in place of
@@ -290,7 +290,8 @@ def test_the_plan_is_s0_then_the_phase_with_the_partner_requirements():
     for f in stage1(Q):
         assert a["manifest_per_run_mb"].get(f.name, a["per_run_mb"]) == load(f)["mem_limit_mb"]
     d = PLAN["description"]
-    assert "DRAFT, not approved" in d and "130 MOSES runs" in d and "about 140 CPU-h" in d
+    assert "(approved by the user, 2026-12-15" in d
+    assert "130 MOSES runs" in d and "about 140 CPU-h" in d
 
 
 def test_the_partner_requirements_cover_the_130_partner_runs():

@@ -994,3 +994,9 @@ user confirms it.
   base with the dynamic population, descriptive); D9 keep the chain round22 -> round22b; D1, D2,
   D4, D6 and D8 as the agent recommended. 320 runs. `SERVER-ROUND22B-PREREGISTRATION.md` stays
   DRAFT until the RV16 review is done and the user approves the push.
+* **Rounds 22 and 22b pre-registrations approved (2026-12-15), origin: the user** (relayed by
+  the coordinator): "yes, fix them and push after the re-review". Scope: `SERVER-ROUND22-PREREGISTRATION.md` and
+  `SERVER-ROUND22B-PREREGISTRATION.md` change from DRAFT to approved; the RV16 findings I1
+  (the branch checkout steps), I2 (the old-state step) and N1 (the autostart step, with a test
+  for the chain round22 -> round22b) are fixed; N2 stays as it is. The push of
+  `build/round22-rt` follows after the re-review.

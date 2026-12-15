@@ -1,4 +1,4 @@
-"""Server round 22b (phase 1bs, level B of round 21 for maj5, DRAFT): the plan plan22b.json,
+"""Server round 22b (phase 1bs, level B of round 21 for maj5): the plan plan22b.json,
 the manifest of 1bs and the report round22b_report.py, as SERVER-ROUND22B-PREREGISTRATION.md
 registers them with the decisions D1-D9 of the user (2026-12-15).
 
@@ -231,7 +231,7 @@ def test_the_plan_is_the_phase_then_the_report():
     assert r["record"] == "{state}/round22b-report/verdict.json" and "timeout_s" not in r
     assert (REPO / r["argv"][1]).is_file()
     d = PLAN["description"]
-    assert "DRAFT, not approved" in d and "320 runs" in d and "about 14-35 h" in d
+    assert "(approved by the user, 2026-12-15" in d and "320 runs" in d and "about 14-35 h" in d
     assert "300,000" in d and "decided by the user on 2026-12-15" in d
 
 
@@ -301,3 +301,41 @@ def test_round22_chains_to_round22b_after_its_done(grig):
     assert grig.state(grig.sd22b)["steps"]["p22b"]["status"] == "done"
     start = next(e for e in grig.events(grig.sd22b) if e["event"] == "round_start")
     assert start["chained"] is True
+
+
+def _pod_restart(r, sd):
+    """The orchestrator of `sd` dies with its group, as in a pod restart (never this test's)."""
+    d = r.pid(sd)
+    assert d is not None and r.live(sd) and d["pgid"] != os.getpgrp()
+    os.killpg(d["pgid"], 9)
+    r.wait("the kill", lambda: not r.live(sd))
+
+
+def test_autostart_of_round22_covers_round22b_and_ends_after_both(grig):
+    """install_autostart.sh --plan round22: after a pod restart it resumes the first plan of the
+    chain that is not DONE (round22, then round22b); with both DONE it starts nothing."""
+    r = grig
+    i = r.sh("install_autostart.sh", "--plan", "round22")
+    assert i.returncode == 0, i.stderr
+    text = (r.jupyter / "jupyter_server_config.py").read_text()
+    assert "server-run22" in text and "server-run22b" in text
+    assert r.start("round22").returncode == 0
+    r.wait_begun("p22")
+    _pod_restart(r, r.sd22)  # during round22
+    r.autostart_block()
+    r.wait_begun("p22", 2)
+    r.release("p22")
+    r.wait_begun("p22b")
+    _pod_restart(r, r.sd22b)  # during round22b
+    r.autostart_block()
+    r.wait_begun("p22b", 2)
+    assert r.begun("p22") == 2
+    r.release("p22b")
+    r.wait_done(r.sd22b)
+    r.wait("all gone", lambda: not r.live(r.sd22) and not r.live(r.sd22b))
+    n = len(r.trace())
+    r.autostart_block()  # both plans are DONE: nothing starts
+    import time
+    time.sleep(2)
+    assert len(r.trace()) == n
+    assert not r.live(r.sd22) and not r.live(r.sd22b)

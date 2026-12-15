@@ -1,8 +1,9 @@
 # Server round 22: pre-registration (2026-12-15)
 
-**Status: DRAFT, not approved. Do not start.** The open decisions were decided by the user on
-2026-12-15 ("Go with your recommendations"; see "Decisions"). The status stays DRAFT until the
-RV16 review is done and the user approves the push.
+**Status: approved by the user (2026-12-15):** "yes, fix them and push after the
+re-review" (after the RV16 review, `agent-reviews/self-build-round22-rt-2026-12-15.md`, and its
+fixes I1, I2 and N1). The decisions were decided by the user on 2026-12-15 ("Go with
+your recommendations"; see "Decisions").
 
 Phase `phase1br`, plan `round22` (`tools/server/plan22.json`, state `server-run22/`). The branch
 `build/round22-rt` is on top of `build/round21-on-20` (`e58e8ee`). Round 22 changes no round 20
@@ -137,7 +138,7 @@ Each verdict comes with training NMSE, size, CPU and the train–test gap.
    130 partner summaries of round 16. When a requirement is not met, the step is skipped with the
    reason in the log.
 
-* **The chain:** `"then": "round22b"` (level B for maj5, DRAFT,
+* **The chain:** `"then": "round22b"` (level B for maj5,
   `SERVER-ROUND22B-PREREGISTRATION.md`). No plan chains to `round22`.
 * **The guard:** `"requires": ["plan-done:round21"]`. While `../gomea-results/server-run21/DONE`
   does not exist, the orchestrator runs no step, writes no state and exits 4 with the reason.
