@@ -2305,3 +2305,84 @@ directories. Round 21 starts only after round20c is `DONE` (step 1 above); the p
 requirement `plan-done:round20c` enforces this in code (review F2 and F3). The server must not
 pull the round 21 code while round 20 runs. The guard cannot stop a pull, but it stops a round 21
 start while round 20 is not done.
+
+## Round 22 (DRAFT, not approved; do not start)
+
+The twenty-second round (`SERVER-ROUND22-PREREGISTRATION.md`) has one phase, 1br: RT in place of
+LT-B in the full BASE-TLS loop. The arms are the round 16 BASE-TLS arm with `--gomea-fos rt` in
+place of `--gomea-fos lt-b`: BASE-TLS-RT at 20,000 evaluations on 7 datasets and
+BASE-TLS-RT-100K at 100,000 on 6 (no Dow). 130 MOSES runs, splits 81-90.
+
+The agent estimate (before any run) is about 140 CPU-h (110-170), **about 20 h (18-26 h) with S0,
+W 11 and 7**. The round is one plan, **round22** (`tools/server/plan22.json`). Its state is in
+`../gomea-results/server-run22/`. It has no chain: no plan starts it, and it starts no plan.
+
+**The plan steps:**
+
+1. **S0**: the tests and the repro check, as in earlier rounds. Not a gate.
+2. **phase1br**: `configs/gomea/phase1br` (`sr.json`, `sr-100K.json`, `sr-Dow.json`). Then
+   `phase_run.sh` writes the report into `../gomea-results/phase1br/report-stage1/`.
+
+**The partners are on the server already.** They do not run again. The report reads BASE-TLS and
+BASE-TLS-100K of round 16 from `gomea-results/phase1bk/`. The phase step needs their 130
+summaries (`phase1bk-sr`, 60; `phase1bk-sr-100K`, 60; `phase1bk-sr-Dow`, BASE-TLS only, 10). When
+a summary is missing, the step is skipped with the reason in the log.
+
+**One-time server steps before the round:**
+
+1. Make sure that round 21 ended:
+
+       bash tools/server/status.sh --plan round21
+
+   It must show `DONE`. Two rounds never run at the same time. Do not pull the round 22 code
+   (step 5) while a round 20 or round 21 plan runs. **A code guard also checks this:**
+   `plan22.json` has `"requires": ["plan-done:round21"]`. While
+   `../gomea-results/server-run21/DONE` does not exist, the orchestrator runs no step, writes no
+   state and exits 4 with the reason ("not starting plan plan22.json: requirement
+   'plan-done:round21' is not met: ..."). Round 21 itself requires round20c `DONE`.
+2. Make sure that the pod has 64 GB of memory (the W values below need it).
+3. Clear the old pytest folders. The disk was full in S0 of rounds 20 and 21 ("No space left on
+   device"):
+
+       rm -rf /tmp/pytest-of-jovyan
+
+4. Check the free space:
+
+       df -h /tmp ../gomea-results
+
+   `/tmp` must have at least 5 GB free, and the volume of `../gomea-results` at least 20 GB free.
+   If not, free space first (old bundles, old pytest folders). Do not delete results of earlier
+   rounds that are not in a bundle on the local machine.
+5. Update the clone to the branch commit that has this section:
+
+       git pull --ff-only
+
+6. Run the set-up again:
+
+       bash tools/server/setup.sh
+
+   It must end with `SETUP OK`. The splits 81-90 are already built.
+7. Start the round:
+
+       bash tools/server/start.sh --plan round22
+
+That is all. Do not run a separate smoke test on the server. **Bring back the final bundle of
+`server-run22/`.** It has all 130 runs and the report.
+
+**Following and stopping:** `status.sh`, `stop.sh` and `start.sh` with `--plan round22`;
+`tail -f ../gomea-results/server-run22/run.log`. Autostart: run `uninstall_autostart.sh`, then
+`install_autostart.sh --plan round22`. After a stop, `start.sh --plan round22` goes on from the
+first step that is not done; runs with a `summary.json` do not run again.
+
+**S0 and the Boolean manifests:** this round does not change `pymoses`, `benchmarks` or
+`pyproject.toml`. So the 14 Boolean manifests keep the code commit `523eaf8`.
+
+**Memory and workers** (cgroup 65,536 MB, CPU quota 12):
+
+| Manifest | `mem_limit_mb` | W on the server | Wall time (estimate) |
+|---|---|---|---|
+| `sr.json` | 5,120 (step `per_run_mb`) | 11 | about 1 h |
+| `sr-100K.json` | 8,192 | 7 | about 18 h (Tow first) |
+| `sr-Dow.json` | 8,192 | 7 | about 0.2 h |
+
+Wall cap: 36,000 s for each run, as round 16. A run that reaches its cap counts as infinitely bad.
