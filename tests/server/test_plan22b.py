@@ -220,7 +220,8 @@ def test_the_report_uses_the_round_21_rule():
 
 def test_the_plan_is_the_phase_then_the_report():
     assert PLAN["name"] == "server-round22b-2026-12" and PLAN["state_dir"] == "server-run22b"
-    assert "then" not in PLAN and PLAN["requires"] == ["plan-done:round22"]
+    assert PLAN["then"] == "round23"  # server round 23 (test_plan23.py)
+    assert PLAN["requires"] == ["plan-done:round22"]
     steps = PLAN["steps"]
     assert [(s["id"], s["type"]) for s in steps] == [("phase1bs", "phase"), ("report", "choice")]
     ph, r = steps
@@ -241,7 +242,8 @@ def test_round22_chains_to_round22b():
     assert load(SERVER / "plan22.json")["then"] == "round22b"
     assert chain.PLAN_FILES["round22b"] == "plan22b.json"
     assert chain.members(SERVER / "plan22b.json") == [SERVER / "plan22.json",
-                                                      SERVER / "plan22b.json"]
+                                                      SERVER / "plan22b.json",
+                                                      SERVER / "plan23.json"]  # round 23
     r = subprocess.run(["bash", "-c", 'source tools/server/_common.sh --plan round22b; '
                         'echo "$PLAN"'], cwd=REPO, capture_output=True, text=True, check=True)
     assert r.stdout.strip() == str(SERVER / "plan22b.json")

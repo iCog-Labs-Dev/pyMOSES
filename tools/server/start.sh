@@ -4,6 +4,7 @@
 #   and --plan round21 (server round 21: start it only after round20c is DONE; docs/gomea/SERVER-RUN.md)
 #   and --plan round22 (server round 22: start it only after round21 is DONE; docs/gomea/SERVER-RUN.md)
 #   and --plan round22b (level B for maj5: round22 chains to it; it starts only after round22 is DONE)
+#   and --plan round23 (CPU profile of BASE-TLS at 100K: round22b chains to it; it starts only after round22b is DONE)
 # A plan with "then" starts a chain (round4, then round5; docs/gomea/SERVER-RUN.md). If this plan
 # is DONE, this script starts or resumes the first later plan that is not DONE.
 # --force starts this plan even if it is DONE (it then only rewrites the summary and bundles),

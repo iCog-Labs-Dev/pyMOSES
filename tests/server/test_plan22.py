@@ -317,7 +317,7 @@ def test_only_round22_chains_to_round22b_and_no_plan_chains_to_round22():
         assert load(f).get("then") != "round22", f
         if f.name != "plan22.json":
             assert load(f).get("then") != "round22b", f
-    assert "then" not in load(SERVER / "plan22b.json")
+    assert load(SERVER / "plan22b.json")["then"] == "round23"  # server round 23
 
 
 def test_round_21_keeps_its_own_guard():
@@ -332,8 +332,8 @@ def test_the_plan_name_resolves_and_the_help_texts_name_it():
                         'echo "$PLAN"'], cwd=REPO, capture_output=True, text=True, check=True)
     assert r.stdout.strip() == str(SERVER / "plan22.json")
     assert chain.PLAN_FILES["round22"] == "plan22.json"
-    assert [f.name for f in chain.forward(SERVER / "plan22.json")] == ["plan22.json",
-                                                                       "plan22b.json"]
+    assert [f.name for f in chain.forward(SERVER / "plan22.json")] == [
+        "plan22.json", "plan22b.json", "plan23.json"]  # round 23 follows round 22b
     for script in ("_common.sh", "start.sh", "stop.sh", "status.sh", "install_autostart.sh"):
         text = (SERVER / script).read_text()
         assert "round20b|round20c|FILE" in text, script

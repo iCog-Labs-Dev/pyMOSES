@@ -1,0 +1,46 @@
+{
+  "name": "server-round23-2026-12",
+  "description": "SERVER-ROUND23-PREREGISTRATION.md (DRAFT, 2026-12-15), phase 1bt: a CPU profile of BASE-TLS at 100K. S0 (pytest, repro and the py-spy self-check: py-spy 0.4.4 on a small Python script for about 2 s, at least 20 samples and 0 errors, under the RLIMIT_AS of the runs; when it fails, {state}/profiler.json gets profiler_fallback cprofile and PROF-SPY runs with cProfile), then phase 1bt (configs/gomea/phase1bt: the round 16 BASE-TLS-100K arm of phase1bk/sr-100K.json without a change, under a profiler: PROF-SPY with py-spy on Air, Con, EnC, EnH, Tow and Yac, splits 81 and 86, 12 runs (sr.json); PROF-CPROF with cProfile on Air and Tow, split 81, 2 runs (sr-cprof.json); REF-PLAIN without a profiler on Air and Tow, split 81, 2 runs (sr-plain.json); 16 MOSES runs, 8,192 MB and 36,000 s each), then the report (tools/gomea/round23_profile_report.py with the bucket rules of tools/gomea/round23_buckets.json; descriptive, it never reads NMSE). round22b chains to this plan; the guard plan-done:round22b stops a start while round 22b is not DONE. The phase needs the 6 datasets with splits 81 and 86, 5 GB free in /tmp and 20 GB free on the volume of ../gomea-results. Agent estimate (before any run): about 25 CPU-h, about 4-6 h with S0.",
+  "state_dir": "server-run23",
+  "requires": [
+    "plan-done:round22b"
+  ],
+  "steps": [
+    {
+      "id": "S0",
+      "type": "check",
+      "pytest": {},
+      "repro": {},
+      "pyspy": {
+        "mem_limit_mb": 8192
+      }
+    },
+    {
+      "id": "phase1bt",
+      "type": "phase",
+      "phase": "phase1bt",
+      "requires": [
+        "datasets:Air,Con,EnC,EnH,Tow,Yac:81-81",
+        "datasets:Air,Con,EnC,EnH,Tow,Yac:86-86",
+        "disk-free:/tmp=5,results=20"
+      ],
+      "per_run_mb": 8192,
+      "profiler_from": "{state}/profiler.json"
+    },
+    {
+      "id": "report",
+      "type": "choice",
+      "argv": [
+        ".venv/bin/python",
+        "tools/gomea/round23_profile_report.py",
+        "--results",
+        "{results}",
+        "--state",
+        "{state}",
+        "--out",
+        "{state}/round23-report"
+      ],
+      "record": "{state}/round23-report/verdict.json"
+    }
+  ]
+}

@@ -25,5 +25,6 @@
       ],
       "record": "{state}/round22b-report/verdict.json"
     }
-  ]
+  ],
+  "then": "round23"
 }

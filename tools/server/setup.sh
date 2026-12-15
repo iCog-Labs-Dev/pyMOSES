@@ -12,7 +12,8 @@
 #   1. disk     free space under the results root (warning below 20 GB)
 #   2. uv       uv $UV_VERSION (pinned; downloaded and checksum-verified if not on PATH)
 #   3. python   CPython $PY_VERSION exactly, uv-managed, under the toolchain dir
-#   4. venv     .venv from that Python; pip install -e . pytest==9.1.1
+#   4. venv     .venv from that Python; pip install -e . pytest==9.1.1, then py-spy==0.4.4
+#               (the profiler of server round 23; a failure is a warning only)
 #   5. datasets ../gomea-results/phase1f/datasets/<Abbr>/ for Air Bos Con EnC EnH WiR WiW
 #               Yac, rebuilt from data/gomea-sr/ and verified (splits 1-90; 31-40 are the
 #               fresh splits of round 11, 41-50 those of round 12, 51-60 those of
@@ -159,12 +160,16 @@ step_venv() {
     fi
     .venv/bin/python -m pip install -q --disable-pip-version-check -e . pytest==9.1.1 \
         || { record venv FAILED "pip install -e . pytest==9.1.1"; return 1; }
+    # server round 23: py-spy apart, so a failure does not stop the setup (the py-spy
+    # self-check of S0 then fails and PROF-SPY runs with cProfile)
+    .venv/bin/python -m pip install -q --disable-pip-version-check py-spy==0.4.4 \
+        || record py-spy WARN "pip install py-spy==0.4.4 failed (S0 self-check falls back to cProfile)"
     if ! .venv/bin/python -c "import pathlib, pymoses; assert pathlib.Path(pymoses.__file__).resolve().is_relative_to(pathlib.Path('$REPO').resolve())"; then
         record venv FAILED "pymoses does not import from $REPO"; return 1
     fi
     if ! .venv/bin/moses --help 2>&1 | grep -q "usage: moses"; then record venv FAILED ".venv/bin/moses --help fails"; return 1; fi
     .venv/bin/python -m pip freeze --all > "$SR/pip-freeze.txt"
-    record venv OK "$(.venv/bin/python -V) pytest $(.venv/bin/python -c 'import pytest; print(pytest.__version__)'), pymoses editable from $REPO"
+    record venv OK "$(.venv/bin/python -V) pytest $(.venv/bin/python -c 'import pytest; print(pytest.__version__)'), $(.venv/bin/py-spy --version 2>/dev/null || echo 'py-spy missing'), pymoses editable from $REPO"
 }
 
 # ---- 5. datasets

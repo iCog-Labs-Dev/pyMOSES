@@ -70,6 +70,16 @@ time, so the runs of such a manifest never run beside others). Without the keys 
 changes; a MANIFEST_WORKERS in the environment never reaches phase_run.sh. A non-zero exit
 is retried once, then the step is marked failed and the round goes on. A step whose
 requirement or configuration is missing is skipped with the reason logged.
+Server round 23: a check step's optional `pyspy` object (`{"mem_limit_mb": MB}`) also runs
+tools/server/pyspy_selfcheck.py beside pytest and the repro check. The result goes to
+{state}/pyspy-selfcheck.json and the `pyspy_selfcheck` event; {state}/profiler.json gets
+`profiler_fallback` (null when the check passed, else "cprofile", also when the check wrote no
+result). A failed check is flagged, never fatal. A phase step's optional `profiler_from` (`{state}`
+replaced) names that profiler.json: when its `profiler_fallback` is "cprofile", or the file is
+missing or unreadable, phase_run.sh gets PROFILER_FALLBACK=cprofile, and moses_sr_runner.py runs
+the arms with `"profiler": "py-spy"` with cProfile. A PROFILER_FALLBACK in the environment never
+reaches phase_run.sh. The requirement `"disk-free:PATH=GB,..."` (server round 23) needs at least
+GB GiB free on the volume of each PATH (`results` is ../gomea-results).
 A plan's optional top-level `requires` (server round 21, review F2 and F3; for example
 `["plan-done:round20c"]`: that plan's DONE file must exist) is checked before the locks, the
 state and the first step: when one is not met, the orchestrator prints the reason, runs no
@@ -120,7 +130,8 @@ RUN_FILES = {"summary.json", "manifest.json", "events.jsonl", "environment.json"
              "hc_progress.jsonl",  # round 17: the HC progress lines (one per deme)
              "progress.csv"}  # round 20: the GP-GOMEA progress per generation
 # What one plan's environment must not give to the next plan of a chain.
-CHAIN_ENV_DROP = ("RETRY_FAILED", "REPRO_ONLY", "PLAN", "ORCH_CHAINED", "ORCH_NO_CHAIN")
+CHAIN_ENV_DROP = ("RETRY_FAILED", "REPRO_ONLY", "PLAN", "ORCH_CHAINED", "ORCH_NO_CHAIN",
+                  "PROFILER_FALLBACK")
 CHAIN_START_WAIT_S = 120
 
 
@@ -419,6 +430,7 @@ class Round:
         st.setdefault("workers", []).append(w)
         if mw:
             st.setdefault("manifest_workers", []).append(mw)
+        fallback = self.profiler_fallback(step, st) if step.get("profiler_from") else None
         rc = None
         for attempt in (1, 2):
             st["attempts"] = st.get("attempts", 0) + 1
@@ -432,7 +444,9 @@ class Round:
             self.current = {"phase": phase, "attempt": attempt, "workers": w}
             with logp.open("a") as lf:
                 env = {k: v for k, v in os.environ.items()
-                       if k not in ("PHASE_CONFIG_DIR", "MANIFEST_WORKERS")}
+                       if k not in ("PHASE_CONFIG_DIR", "MANIFEST_WORKERS", "PROFILER_FALLBACK")}
+                if fallback:
+                    env["PROFILER_FALLBACK"] = fallback  # server round 23
                 if config_dir is not None:
                     env["PHASE_CONFIG_DIR"] = str(config_dir)
                 if mw:
@@ -448,6 +462,21 @@ class Round:
             self.event("error", where=phase, error=f"phase_run.sh exited {rc} (attempt {attempt})")
         self.current = {}
         return rc
+
+    def profiler_fallback(self, step: dict, st: dict) -> str | None:
+        """Server round 23: "cprofile" when the step's `profiler_from` file (S0's profiler.json)
+        says so, or is missing or unreadable (py-spy is then not known to work); else None."""
+        path = Path(self.fmt(step["profiler_from"]))
+        try:
+            fb = json.loads(path.read_text()).get("profiler_fallback")
+            why = f"{path}: profiler_fallback {fb!r}"
+        except (OSError, ValueError, AttributeError) as exc:
+            fb, why = "cprofile", f"no readable {path} ({type(exc).__name__})"
+        fb = "cprofile" if fb is not None else None
+        st["profiler_fallback"] = fb
+        self.event("profiler", step=step["id"], profiler_fallback=fb, reason=why)
+        self.log(f"{step['id']}: profiler fallback {fb} ({why})")
+        return fb
 
     def set_commit(self, step: dict) -> None:
         """`set_commit_in`: Boolean manifests whose `commit` is set to the current HEAD before
@@ -542,7 +571,29 @@ class Round:
             return self.summaries_requirement(req)
         if req.startswith("plan-done:"):
             return self.plan_done_requirement(req)
+        if req.startswith("disk-free:"):
+            return self.disk_free_requirement(req)
         return f"unknown requirement {req!r}"
+
+    @staticmethod
+    def disk_free_requirement(req: str) -> str | None:
+        """Server round 23: "disk-free:PATH=GB,..." is met when the volume of each PATH has at
+        least GB GiB free (PATH `results` is ../gomea-results)."""
+        low = []
+        for part in req.split(":", 1)[1].split(","):
+            path, _, gb = part.partition("=")
+            try:
+                want = float(gb)
+            except ValueError:
+                return f"bad requirement {req!r} (want disk-free:PATH=GB,...)"
+            p = RES if path == "results" else Path(path)
+            try:
+                free = shutil.disk_usage(p).free / 2**30
+            except OSError as exc:
+                return f"no free space known for {p} ({type(exc).__name__}: {exc})"
+            if free < want:
+                low.append(f"{p} has {free:.1f} GB free (want >= {want:g} GB)")
+        return "not enough free disk: " + "; ".join(low) if low else None
 
     @staticmethod
     def plan_done_requirement(req: str) -> str | None:
@@ -794,6 +845,15 @@ class Round:
         elif rcfg.get("skip"):
             st["repro"] = {"skipped": True}
             flags.append("repro check skipped by the plan")
+        scfg = step.get("pyspy")  # server round 23: the py-spy self-check
+        if scfg is not None and "pyspy" not in st:
+            argv = [str(PY), "tools/server/pyspy_selfcheck.py", "--out",
+                    str(self.sd / "pyspy-selfcheck.json"), "--mem-limit-mb",
+                    str(int(scfg.get("mem_limit_mb", 8192)))]
+            logf = (self.sd / "pyspy-selfcheck.log").open("w")
+            procs["pyspy"] = (subprocess.Popen(argv, cwd=REPO, stdout=logf, stderr=subprocess.STDOUT),
+                              logf, time.time(), argv)
+            self.log("S0: py-spy self-check started")
         self.current = {"step": sid, "running": list(procs)}
         for name, (p, logf, t0, argv) in procs.items():
             rc = p.wait()
@@ -806,6 +866,22 @@ class Round:
                 res["ok"] = rc == 0
                 self.event("pytest", **res)
                 self.log(f"S0: pytest rc={rc} {res}")
+            elif name == "pyspy":
+                try:
+                    rep = json.loads((self.sd / "pyspy-selfcheck.json").read_text())
+                except (OSError, ValueError):
+                    rep = {"ok": False, "reason": "no pyspy-selfcheck.json"}
+                ok = rep.get("ok") is True
+                fb = None if ok else "cprofile"
+                _atomic_write(self.sd / "profiler.json", json.dumps(
+                    {"profiler_fallback": fb, "self_check_ok": ok, "reason": rep.get("reason"),
+                     "time": utc()}, indent=2) + "\n")
+                st["pyspy"] = {"rc": rc, "duration_s": dur, "ok": ok, "samples": rep.get("samples"),
+                               "errors": rep.get("errors"), "reason": rep.get("reason"),
+                               "version": rep.get("version"), "profiler_fallback": fb}
+                self.event("pyspy_selfcheck", rc=rc, duration_s=dur, report=rep,
+                           profiler_fallback=fb)
+                self.log(f"S0: py-spy self-check rc={rc} ok={ok} fallback={fb}")
             else:
                 try:
                     rep = json.loads((self.sd / "repro.json").read_text())
@@ -826,6 +902,9 @@ class Round:
             flags.append("reproducibility MISMATCH (cross-machine comparisons invalid)")
         if (os.environ.get("REPRO_ONLY") or rcfg.get("only")) and not rp.get("skipped"):
             flags.append("repro check limited to a subset")
+        if scfg is not None and not st.get("pyspy", {}).get("ok"):
+            flags.append(f"py-spy self-check failed ({st.get('pyspy', {}).get('reason')}): "
+                         "profiler_fallback cprofile")
         self.current = {}
         st.update(status="done", flags=flags, end=utc())
         self.save_state()
@@ -985,6 +1064,8 @@ class Round:
         s0 = next((self.state["steps"].get(s["id"], {}) for s in self.plan["steps"]
                    if s["type"] == "check"), {})
         L += ["", "## S0", "", f"* pytest: {s0.get('pytest')}", f"* reproducibility: {s0.get('repro')}"]
+        if "pyspy" in s0:
+            L += [f"* py-spy self-check: {s0.get('pyspy')}"]  # server round 23
         pp = [e for e in events if e["event"] == "pilot_p"]
         if pp:
             L += ["", "## Pilot", ""] + [f"* `{' '.join(e['argv'][1:])}` rc={e['rc']}:\n\n```\n"
