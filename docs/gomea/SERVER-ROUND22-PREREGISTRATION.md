@@ -72,7 +72,7 @@ pre-registration ("Use a subagent to continue with the pre-regisration").
   Holm p < 0.025 and a ratio ≤ 0.9; "A worse" needs Holm p < 0.025 and a ratio ≥ 1.111. Else
   "tie". Size: the node count plus `n_terms`.
 * **Dow is out of every verdict.** It is descriptive only (family DD).
-* No extension, no choice step, no adoption rule.
+* No extension, no choice step, no adoption rule. The plan chains to `round22b` (level B).
 
 ## Arms (130 new runs)
 
@@ -134,7 +134,8 @@ Each verdict comes with training NMSE, size, CPU and the train–test gap.
    130 partner summaries of round 16. When a requirement is not met, the step is skipped with the
    reason in the log.
 
-* **No chain:** no `then`, and no plan chains to `round22`.
+* **The chain:** `"then": "round22b"` (level B for maj5, DRAFT,
+  `SERVER-ROUND22B-PREREGISTRATION.md`). No plan chains to `round22`.
 * **The guard:** `"requires": ["plan-done:round21"]`. While `../gomea-results/server-run21/DONE`
   does not exist, the orchestrator runs no step, writes no state and exits 4 with the reason.
   Round 21 itself requires `plan-done:round20c`, so the guard also covers the round 20 chain.

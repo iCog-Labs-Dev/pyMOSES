@@ -2315,7 +2315,8 @@ BASE-TLS-RT-100K at 100,000 on 6 (no Dow). 130 MOSES runs, splits 81-90.
 
 The agent estimate (before any run) is about 140 CPU-h (110-170), **about 20 h (18-26 h) with S0,
 W 11 and 7**. The round is one plan, **round22** (`tools/server/plan22.json`). Its state is in
-`../gomea-results/server-run22/`. It has no chain: no plan starts it, and it starts no plan.
+`../gomea-results/server-run22/`. No plan starts it. When it ends, it starts **round22b**
+(level B for maj5, DRAFT; `SERVER-ROUND22B-PREREGISTRATION.md`; see "Round 22b", below).
 
 **The plan steps:**
 
@@ -2366,8 +2367,8 @@ a summary is missing, the step is skipped with the reason in the log.
 
        bash tools/server/start.sh --plan round22
 
-That is all. Do not run a separate smoke test on the server. **Bring back the final bundle of
-`server-run22/`.** It has all 130 runs and the report.
+That is all. Do not run a separate smoke test on the server. **Bring back the final bundles of
+`server-run22/` and `server-run22b/`.** The first has all 130 runs and the report of 1br.
 
 **Following and stopping:** `status.sh`, `stop.sh` and `start.sh` with `--plan round22`;
 `tail -f ../gomea-results/server-run22/run.log`. Autostart: run `uninstall_autostart.sh`, then
@@ -2386,3 +2387,27 @@ first step that is not done; runs with a `summary.json` do not run again.
 | `sr-Dow.json` | 8,192 | 7 | about 0.2 h |
 
 Wall cap: 36,000 s for each run, as round 16. A run that reaches its cap counts as infinitely bad.
+
+## Round 22b (DRAFT, not approved; do not start; round22 chains to it)
+
+The round (`SERVER-ROUND22B-PREREGISTRATION.md`) is level B of round 21 for maj5: LT-B and RT at
+fixed N = 16, 256 and 1,024 in the full MOSES loop, `-m 100000`, seeds 22001-22040. One phase,
+1bs (`configs/gomea/phase1bs/bool.json`, 240 runs), then the report step
+(`tools/gomea/round22b_report.py`, into `../gomea-results/server-run22b/round22b-report/`).
+
+The agent estimate (before any run) is about 40-95 CPU-h, **about 4-9 h with W 11** (3,072 MB
+per run, wall cap 43,200 s). The plan is **round22b** (`tools/server/plan22b.json`). Its state is
+in `../gomea-results/server-run22b/`.
+
+* **The chain:** round22 starts round22b when round22 ends. No person starts it. It has no S0
+  (round22 ran it on the same commit).
+* **The guard:** `plan22b.json` has `"requires": ["plan-done:round22"]`. While
+  `../gomea-results/server-run22/DONE` does not exist, the orchestrator runs no step, writes no
+  state and exits 4 with the reason.
+* **Following and stopping:** `status.sh`, `stop.sh` and `start.sh` with `--plan round22` (the
+  chain) or `--plan round22b`; `tail -f ../gomea-results/server-run22b/run.log`. Autostart: the
+  block of `install_autostart.sh --plan round22` covers round 22b. After a stop, `start.sh --plan
+  round22b` goes on from the first step that is not done.
+* **S0 and the Boolean manifests:** the 1bs manifest names the code commit `523eaf8`, as the 14
+  other Boolean manifests. If `pymoses`, `benchmarks` or `pyproject.toml` change before the push,
+  set the `commit` of all 15 files to the new code commit.
