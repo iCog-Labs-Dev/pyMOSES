@@ -1362,6 +1362,50 @@ constants.
   `tools/gomea/d1_grid_report.py`, which needs `--gomea-log-best-genes 1`).
 * The code stays (all options are opt-in). T3.2 (RV-GOMEA) is stopped with this line.
 
+### 17.1 Flattened per-term least squares with write-back (regression only, not started)
+
+**Origin:** the user's questions (2026-12-15): "What if we have something like x1(x1+x2)?", "do we
+not have a flattening rule in the reduct rules?", and "How difficult would it be to tie the
+constants … back into the factorized form?" The user asked to record it as a regression-only idea
+(2026-12-15). The analysis below is the agent's.
+
+**Status:** regression-only. Under the domain-independence rule (2026-12-10) it can improve the
+regression baseline only; it cannot be a MOSES operator. Not approved for a run.
+
+**The gap it targets.** TLS fits only the weights of the top-level terms of the reduced program.
+The knob builder makes terms of the form `t · (c + b1·x1 + b2·x2 + …)` (`rec_canonize`,
+`linear_contin = false`), so the inner constants c, b_i stay on the contin grid. The product is
+linear in them (`c·t + b1·t·x1 + …`), so a flat expansion would let least squares fit them exactly.
+The reduct does not flatten: `reduce_distribute` keeps a distribution only when the tree is not
+larger, and `reduce_factorize` folds `x·y + x·z` back to `x·(y + z)`. So TLS sees factored terms.
+
+**The design if it ever runs:**
+
+* Flatten only inside the scorer: expand the polynomial part of each term into least-squares
+  columns. Keep the stored program in its reduced, factored form. A reduct rule that flattens
+  would fight `reduce_factorize`, grow the programs (and so the complexity penalty and the reported
+  size), and swing the form between demes.
+* Write back only at the end of a deme, on the deme's best program, through the LM-VAL path (with
+  its validation guard). Inside a deme the candidates are points on a fixed knob grid, so a fitted
+  value cannot go there. Reduce and score again after the write-back.
+* Handle only one level, a factor times a linear combination: each flat column maps to exactly one
+  inner constant (c = β1/w, b_i = β_{i+1}/w), and the write-back is exact. Leave a term unchanged
+  when it is not of that shape.
+
+**The messy cases (why only one level):** two terms that make the same monomial (one fitted
+coefficient, many splits, or aliased columns); nested products (a coefficient like b·d is not
+linear, the flat fit has more freedom than the factored form, so the write-back is only an
+approximation); `sin`, `exp`, `log` and `/` (not flattenable); blow-up of products of sums;
+near-collinear columns (x1², x1·x2) and more overfit risk; more least-squares columns per
+evaluation (CPU); more terms in the next template (more knobs and memory, faster degree growth).
+
+**Expected result (agent):** at the end of a deme, the one-level write-back is the optimum that
+TLS-LM already computed in rounds 13–14 (LM on a model that is linear in its constants converges to
+the least-squares solution), and TLS-LM tied with BASE-TLS. The round 19 probe also found that the
+constants are not the limit (section 17). Only flattening at every evaluation is untested: it
+changes which structures win the search, at the cost of more columns and overfit risk. So it falls
+under the do-not-repeat list of section 17 unless the base changes.
+
 ## 8. Future directions from the literature search (2026-11-06)
 
 Source: the literature search of 2026-11-06 (`docs/gomea/LITERATURE-2026-11-06.md`). Start only after rounds 6 to 8 give a
