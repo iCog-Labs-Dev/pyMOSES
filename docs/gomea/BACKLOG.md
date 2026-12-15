@@ -1221,7 +1221,8 @@ is started or approved.
 ## 16. Library learning across demes and runs (the user, 2026-12-10)
 
 **Status: a promising direction (the user, 2026-12-10: "put this in the backlog. It is a promising
-direction to pursue."). Not designed, not started.**
+direction to pursue."). Feasibility note written (2026-12-15, `T3.7-FEASIBILITY.md`). The first
+steps O1 and the Santa Fe ant are in the backlog (16.1). Not started.**
 
 * **Origin:** the agent listed it as one of several domain-independent candidates that are not from
   our earlier literature searches (2026-12-10). The user selected it ("I only like the library
@@ -1264,7 +1265,102 @@ direction to pursue."). Not designed, not started.**
 * **Prerequisite for the action domain:** an action problem in pyMoses (the ant problem of classic
   MOSES, `OpenCog/Moses/examples/example-ant`); not in pyMoses yet.
 * **Next step when the user starts it:** a literature check, then a feasibility note (what exists in
-  pyMoses, what is new, the effort), then the user decides.
+  pyMoses, what is new, the effort), then the user decides. **Done:** the survey (2026-12-10) and
+  the feasibility note (2026-12-15).
+
+### 16.1 First steps (the user, 2026-12-15: "Add it to the backlog")
+
+**How we got here (the chain of reasons, in order):**
+
+1. **SB rejected as a MOSES operator (the user, 2026-12-10).** Semantic backpropagation needs the
+   inverse of each operator and a target per case, so it cannot work in the action domain. From
+   this came the user's rule: every new MOSES operator must be domain independent.
+2. **The search for domain-independent ideas (2026-12-10).** Of the agent's candidates, the user
+   chose only library learning ("I only like the library learning across runs idea"), and added
+   the typed-operator point (section 16).
+3. **The GP survey (2026-12-10, `reports/GP approaches for MOSES survey.md`, not in git).** Its
+   shortlist: LISS, RGP, Stitch, GI-GOMEA.
+4. **The feasibility note (2026-12-15, `T3.7-FEASIBILITY.md`).** In RGP and LISS, the content of
+   the library matters: a random pool, or a library from the method's own search, did not help.
+   No source shows that compression alone makes a later search better.
+5. **Modular GP-GOMEA read in full (2026-12-15, arXiv 2505.01262, backlog 8 B6).** Reuse helped
+   clearly only on synthetic problems built from repeated sub-expressions. On real regression
+   data it was "on par", and programs reused only about 0.5–1 sub-expression. The authors say that
+   more structure, not reuse, explains part of the gain. So we expect a gain mainly on problems with
+   repeated parts (parity, multiplexer, action sequences), and a small one on our regression sets.
+   The agent proposed to fold B6 into T3.7 as "modules inside one program"; the user has not
+   decided this.
+
+**The steps (in this order; each needs the user's start):**
+
+* **O1. Offline compression report (no search change, no new runs).** A tool under `tools/gomea/`
+  exports the final programs of existing rounds (maj5, mux11, parity, BASE-TLS on the regression
+  sets), runs Stitch and a closed-subtree count, and reports the top entries with their types and
+  the compression. **Gate:** at least one problem has an entry with compression ≥ 1.2× that occurs
+  in ≥ 5 of 10 seeds. If no problem passes, O2–O4 have weak support. Effort about 0.5–1 day.
+* **The Santa Fe ant in pyMoses (the action-domain prerequisite).** pyMoses has no action vertices,
+  and the knob builder and the deme expander refuse action outputs. The port scope decision of
+  2026-09-10 left the action domain out, so this step reverses it (the user decides). Effort about
+  800–1,500 lines with tests, 3–5 days. Without it, no claim of domain independence can be checked.
+* **Then O2 (closed-subtree library inside one run, with a random-pool control), O3a (entries with
+  holes), O4 (transfer).** Designs and gates are in `T3.7-FEASIBILITY.md`, section 5.
+* **The agent's recommendations in the note (not yet decided by the user):** library source (a)
+  across demes first; inline knob choices before real named operators; count the expanded size.
+
+## 17. The constant line: closed (the user, 2026-12-15)
+
+**The user's decision (2026-12-15):** "Stop the constant line but I would like to understand better
+as to what each new steping option was doing, what we were testing and why so we don't repeat the
+same test in the future."
+
+**The question of the whole line:** BASE (and later BASE-TLS) finds the program structure with
+GOMEA, but GOMEA only copies constants between individuals. A deme starts each constant at the
+exemplar's value c, and a knob offers only a small grid around c. Are the constants the limit of
+the accuracy? Every step below tried a different way to give the constants better values.
+
+| Step | Round (phase) | What the option did | Why we tested it | Result |
+|---|---|---|---|---|
+| LM-VAL (`--const-opt lm --const-opt-guard val`) | 7–8 (1at, 1aw, 1ax) | Levenberg–Marquardt on all constants of the deme's best program at the end of a deme; keep the new values only if the validation error does not get worse | A direct numeric fit of the constants, with a guard against overfit | Kept in BASE (user, 2026-11-09) |
+| LM reserve (`--const-opt-reserve 500`, BASE-R) | 11–12 (1be, 1bf) | Keep 500 evaluations of the budget for LM, so that LM always runs | In round 10, 17 BASE runs (Dow, Tow) got no LM budget | Tie (0.984, 0.979) |
+| LM on the top 5 (`--const-opt-top-k 5`, BASE-K5) | 12 (1bf) | LM on the 5 best programs of a deme, not only the best | A second-best structure can win after its constants are fitted | No gain over the reserve (0.998) |
+| LM during the search (`--const-opt-during elite`, BASE-LME) | 12 (1bf) | LM on each accepted improvement inside the deme | Fitted constants can guide GOMEA's choices during the deme | Tie (0.929), programs 1.27× |
+| Per-term least squares (`--linear-scaling terms --const-opt none`, BASE-TLS) | 12–13 (1bf, 1bh) | Exact least-squares weights for each top-level term in the scorer; no LM | Fit the outer constants exactly at every evaluation, for almost no cost | **"A better" twice (0.879, 0.784): the new reference** |
+| TLS-G (validation guard at the final choice) | 13 (1bh) | Choose the final program with the validation error | Guard the per-term fit against overfit | No effect (100 identical pairs) |
+| TLS-LM (T3.1) | 13 (1bh) | LM on the inner constants of each term, on top of the per-term fit | The per-term fit cannot reach constants inside a term | Tie (1.000, 80 identical): LM had almost no budget |
+| TLS-LMR, TLSNP-LMR, NP-LMR, NP-LMR-PSR | 14 (1bi) | T3.1 with the LM reserve; the same under node-proximity linkage; LM under plain scaling; a relative pole rule | Give T3.1 a real budget; the user's question on LM under NP | All ties (0.950–1.000) |
+| RV-GOMEA spikes 1 and 2 (T3.2, option C) | local (2026-11-23) | Real-valued GOMEA on the constants of the deme, next to the discrete GOMEA | Search the constants as real numbers, not on a grid | Failed their gates at 20,000 (training ratio 1.234) |
+| TLS-RV, TLS-RVL (`--gomea-rv-step rvg`, budget `balance` / `late`) | 16 (1bk) | An RV generation after each GOM generation (with probability p_RV), or only after a GOM generation with no gain | A weak late gain in the spike; test at 5× the budget | TLS-RV **"worse" at 20,000** (1.267); at 100,000 a tie by the 10 % rule (1.093) but against RV on 5 of 6 data sets; TLS-RVL tie (1.003). RV gave smaller and cheaper programs |
+| TLS-STEP (`--const-opt-during step`) | 19 (1bo) | A first-improvement walk on each new deme best: for each active non-zero contin gene, try its classic distance-1 contin neighbours; keep a strictly better move and start again; stop when a pass keeps nothing. At most 10 % of the deme's evaluations | GOMEA only copies constants; HC makes new values (backlog 15.4); the D1b probe found a 34 % LM gain left on Yac | Tie (0.98–1.03) |
+| TLS-MUT (`--const-opt-during mutate`) | 19 (1bo) | One Gaussian change c + N(0, σ), σ = max(0.1 |c|, 0.1), to each active constant of each new deme best in turn; keep it if not worse | A move that is not tied to the grid steps | Tie; nearest to "worse" (1.030, Holm p 0.029) |
+| TLS-STEP-TOL, TLS-MUT-TOL (`--const-opt-tolerance 1e-4`) | 19 (1bo) | Also keep a move that loses at most 0.01 % of the score (the user's rule); the walk returns its best genotype, so the deme best never gets worse | Let the moves cross flat regions | Ties; MUT-TOL identical to MUT in 14 of 60 runs |
+| Mechanism probe (D1 grid report, local) | after 19 (2026-12-15) | An offline LM fit on the live constants of each deme best, 150 local reruns of round 19 at 20,000 (Yac, Tow, EnH) | Find out why the moves tie | See below |
+
+**What the mechanism probe found (agent analysis, 2026-12-15):** the 120 reruns of the round 19
+arms are identical to the server runs (same final programs and evaluation counts). No live constant
+is at a grid edge (0–2 %); 83–90 % of the LM-optimal values are inside the grid range, about 0.2 of
+a grid step from a grid value. The LM gain left on the training MSE (median) is BASE-TLS 11.5 %,
+STEP 25.6 %, MUT 23.8 % overall, but it is mixed per data set: the moves removed most of it on Tow
+(8.0 % → 1.2–2.7 %) and left more on Yac (24.2 % → 38 %) and EnH. On Tow, better constants did not
+lower the test error. Caveat: the arms have different programs, and Yac has 60 of the 101 demes.
+
+**The conclusion (agent; the user stopped the line):** only the per-term least squares (BASE-TLS)
+changed the result. After it, no way of improving the inner constants (LM at the end, during the
+search, with a reserve, on the top k, real-valued GOMEA, HC steps, Gaussian moves, a tolerance)
+lowered the test error. The grid does not block the constants, and where a move closed the gap
+(Tow), the test error did not move. So the limit of BASE-TLS is the structure search, not the
+constants.
+
+**Do not repeat (unless the base changes in a way that makes the constants matter again):**
+
+* Another constant optimizer or schedule on BASE-TLS (LM, RV-GOMEA, CMA-ES, HC steps, mutation,
+  tolerance, a larger budget share) with the same structure search.
+* A larger budget only for constants (round 16 tested 5× for every arm).
+* A finer contin grid: no constant is at a grid edge.
+* **When the line may open again:** a new representation or problem where constants carry the
+  structure (for example a new operator set), or a structure-search change that makes programs
+  stop at a point where the constants are clearly the limit (check first with the D1 grid report,
+  `tools/gomea/d1_grid_report.py`, which needs `--gomea-log-best-genes 1`).
+* The code stays (all options are opt-in). T3.2 (RV-GOMEA) is stopped with this line.
 
 ## 8. Future directions from the literature search (2026-11-06)
 
