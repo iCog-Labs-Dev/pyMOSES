@@ -319,7 +319,8 @@ def test_datasets_and_fresh_splits_and_no_extension():
 # and its SB memory probe (1bp-probe, split 81) too. Server round 22 (1br, RT in place of LT-B)
 # pairs with round 16 in the same way (SERVER-ROUND22-PREREGISTRATION.md, "Rules").
 LATER = ("phase1bl", "phase1bl-a", "phase1bm", "phase1bm-b", "phase1bn", "phase1bo", "phase1bo-a",
-         "phase1bp", "phase1bp-gpg", "phase1bp-probe", "phase1br")
+         "phase1bp", "phase1bp-gpg", "phase1bp-probe", "phase1br",
+         "phase1bt")  # 1bt (round 23) profiles BASE-TLS-100K on splits 81 and 86 on purpose
 
 
 def test_splits_81_to_90_are_new():
