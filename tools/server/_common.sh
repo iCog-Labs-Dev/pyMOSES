@@ -3,6 +3,7 @@
 # works too, e.g. PLAN=round2 or PLAN=tools/server/plan2.json).
 #   and --plan round21 (server round 21: start it only after round20c is DONE; docs/gomea/SERVER-RUN.md).
 #   and --plan round22 (server round 22: start it only after round21 is DONE; docs/gomea/SERVER-RUN.md).
+#   and --plan round22b (level B for maj5: round22 chains to it; it starts only after round22 is DONE).
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 RES=$REPO/../gomea-results
 PY3=$REPO/.venv/bin/python; [ -x "$PY3" ] || PY3=python3
@@ -70,6 +71,7 @@ case "$PLAN_ARG" in
     round20c) PLAN=$REPO/tools/server/plan20c.json ;;
     round21) PLAN=$REPO/tools/server/plan21.json ;;
     round22) PLAN=$REPO/tools/server/plan22.json ;;
+    round22b) PLAN=$REPO/tools/server/plan22b.json ;;
     *) PLAN=$(realpath "$PLAN_ARG") ;;
 esac
 [ -f "$PLAN" ] || { echo "no plan file $PLAN" >&2; exit 2; }

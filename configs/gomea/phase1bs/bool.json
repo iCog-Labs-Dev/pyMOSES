@@ -1,0 +1,195 @@
+{
+  "schema_version": 1,
+  "phase": 1,
+  "name": "phase1bs-maj5",
+  "commit": "523eaf8e38a05be9e67084f6fd7aaa31ccc41b4f",
+  "common_argv": [
+    "-l",
+    "WARN"
+  ],
+  "tasks": {
+    "maj5": {
+      "argv": [
+        "-H",
+        "maj",
+        "-k",
+        "5"
+      ],
+      "target_raw": 0
+    }
+  },
+  "arms": {
+    "LTB-N16": {
+      "argv": [
+        "-a",
+        "gomea",
+        "--gomea-fos",
+        "lt-b",
+        "--gomea-pop-size",
+        "16",
+        "--gomea-skip-inactive",
+        "0",
+        "--gomea-max-evals-per-deme",
+        "0",
+        "--gomea-genotype-memo",
+        "1",
+        "--knob-probe-baseline",
+        "reduced",
+        "--gomea-trace",
+        "1"
+      ]
+    },
+    "RT-N16": {
+      "argv": [
+        "-a",
+        "gomea",
+        "--gomea-fos",
+        "rt",
+        "--gomea-pop-size",
+        "16",
+        "--gomea-skip-inactive",
+        "0",
+        "--gomea-max-evals-per-deme",
+        "0",
+        "--gomea-genotype-memo",
+        "1",
+        "--knob-probe-baseline",
+        "reduced",
+        "--gomea-trace",
+        "1"
+      ]
+    },
+    "LTB-N256": {
+      "argv": [
+        "-a",
+        "gomea",
+        "--gomea-fos",
+        "lt-b",
+        "--gomea-pop-size",
+        "256",
+        "--gomea-skip-inactive",
+        "0",
+        "--gomea-max-evals-per-deme",
+        "0",
+        "--gomea-genotype-memo",
+        "1",
+        "--knob-probe-baseline",
+        "reduced",
+        "--gomea-trace",
+        "1"
+      ]
+    },
+    "RT-N256": {
+      "argv": [
+        "-a",
+        "gomea",
+        "--gomea-fos",
+        "rt",
+        "--gomea-pop-size",
+        "256",
+        "--gomea-skip-inactive",
+        "0",
+        "--gomea-max-evals-per-deme",
+        "0",
+        "--gomea-genotype-memo",
+        "1",
+        "--knob-probe-baseline",
+        "reduced",
+        "--gomea-trace",
+        "1"
+      ]
+    },
+    "LTB-N1024": {
+      "argv": [
+        "-a",
+        "gomea",
+        "--gomea-fos",
+        "lt-b",
+        "--gomea-pop-size",
+        "1024",
+        "--gomea-skip-inactive",
+        "0",
+        "--gomea-max-evals-per-deme",
+        "0",
+        "--gomea-genotype-memo",
+        "1",
+        "--knob-probe-baseline",
+        "reduced",
+        "--gomea-trace",
+        "1"
+      ]
+    },
+    "RT-N1024": {
+      "argv": [
+        "-a",
+        "gomea",
+        "--gomea-fos",
+        "rt",
+        "--gomea-pop-size",
+        "1024",
+        "--gomea-skip-inactive",
+        "0",
+        "--gomea-max-evals-per-deme",
+        "0",
+        "--gomea-genotype-memo",
+        "1",
+        "--knob-probe-baseline",
+        "reduced",
+        "--gomea-trace",
+        "1"
+      ]
+    }
+  },
+  "seeds": [
+    22001,
+    22002,
+    22003,
+    22004,
+    22005,
+    22006,
+    22007,
+    22008,
+    22009,
+    22010,
+    22011,
+    22012,
+    22013,
+    22014,
+    22015,
+    22016,
+    22017,
+    22018,
+    22019,
+    22020,
+    22021,
+    22022,
+    22023,
+    22024,
+    22025,
+    22026,
+    22027,
+    22028,
+    22029,
+    22030,
+    22031,
+    22032,
+    22033,
+    22034,
+    22035,
+    22036,
+    22037,
+    22038,
+    22039,
+    22040
+  ],
+  "budget": {
+    "argv": [
+      "-m",
+      "100000"
+    ],
+    "kind": "evaluations"
+  },
+  "wall_cap_s": 43200,
+  "workers": 11,
+  "output_root": "../gomea-results"
+}

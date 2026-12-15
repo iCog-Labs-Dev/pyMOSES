@@ -1,6 +1,6 @@
 {
   "name": "server-round22-2026-12",
-  "description": "SERVER-ROUND22-PREREGISTRATION.md (DRAFT, not approved; do not start), phase 1br: RT in place of LT-B in the full BASE-TLS loop. S0, then phase 1br (configs/gomea/phase1br: BASE-TLS-RT at 20,000 evaluations per run on 7 datasets (Air, Con, Dow, EnC, EnH, Tow, Yac) and BASE-TLS-RT-100K at 100,000 on 6 (no Dow); the round 16 BASE-TLS argv with --gomea-fos rt in place of --gomea-fos lt-b, nothing else changes; splits 81-90; 130 MOSES runs; the report of phase_run.sh). Three manifests: sr.json (5,120 MB), sr-Dow.json (8,192 MB) and sr-100K.json (8,192 MB): the round 16 BASE-TLS limits and wall cap of 36,000 s (11, 7 and 7 runs at a time). The partners do not run again: the report reads BASE-TLS and BASE-TLS-100K of round 16 from ../gomea-results/phase1bk/ (spec key \"partners\"), and the step needs their 130 summaries (the \"summaries:\" requirements). The plan starts only when round 21 (the last plan of the round 20 chain) is DONE (\"requires\": plan-done:round21). Agent estimate (before any run): about 140 CPU-h (110-170), about 20 h (18-26 h) with S0. No chain, no extension, no choice step, no adoption rule.",
+  "description": "SERVER-ROUND22-PREREGISTRATION.md (DRAFT, not approved; do not start), phase 1br: RT in place of LT-B in the full BASE-TLS loop. S0, then phase 1br (configs/gomea/phase1br: BASE-TLS-RT at 20,000 evaluations per run on 7 datasets (Air, Con, Dow, EnC, EnH, Tow, Yac) and BASE-TLS-RT-100K at 100,000 on 6 (no Dow); the round 16 BASE-TLS argv with --gomea-fos rt in place of --gomea-fos lt-b, nothing else changes; splits 81-90; 130 MOSES runs; the report of phase_run.sh). Three manifests: sr.json (5,120 MB), sr-Dow.json (8,192 MB) and sr-100K.json (8,192 MB): the round 16 BASE-TLS limits and wall cap of 36,000 s (11, 7 and 7 runs at a time). The partners do not run again: the report reads BASE-TLS and BASE-TLS-100K of round 16 from ../gomea-results/phase1bk/ (spec key \"partners\"), and the step needs their 130 summaries (the \"summaries:\" requirements). The plan starts only when round 21 (the last plan of the round 20 chain) is DONE (\"requires\": plan-done:round21). Agent estimate (before any run): about 140 CPU-h (110-170), about 20 h (18-26 h) with S0. Then the plan chains to round22b (level B for maj5, DRAFT). No extension, no choice step, no adoption rule.",
   "state_dir": "server-run22",
   "requires": [
     "plan-done:round21"
@@ -28,5 +28,6 @@
         "sr-Dow.json": 8192
       }
     }
-  ]
+  ],
+  "then": "round22b"
 }

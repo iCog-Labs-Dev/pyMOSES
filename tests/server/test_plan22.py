@@ -5,8 +5,9 @@ Phase 1br: BASE-TLS-RT (the round 16 BASE-TLS argv with `--gomea-fos rt` in plac
 `--gomea-fos lt-b`, nothing else changes) at 20,000 evaluations on 7 datasets and
 BASE-TLS-RT-100K at 100,000 on 6 (no Dow), splits 81-90: 130 MOSES runs. Each run pairs with
 BASE-TLS or BASE-TLS-100K of round 16 (../gomea-results/phase1bk/) of the same dataset, split
-and budget. The plan is S0, then the phase (phase_run.sh runs the report). It has no chain, and
-the code guard "plan-done:round21" stops a start while round 21 is not DONE. Fake runners and
+and budget. The plan is S0, then the phase (phase_run.sh runs the report), then it chains to
+round22b (level B for maj5; test_plan22b.py). The code guard "plan-done:round21" stops a start
+while round 21 is not DONE. Fake runners and
 made-up summaries only: no MOSES run."""
 
 import json
@@ -97,7 +98,8 @@ def test_the_rt_argv_differs_from_base_tls_only_in_the_fos_value(name):
         assert s["binary"] == base["binary"] and s["budget"] == base["budget"]
         assert s["budget"] == {"evals": ARMS[a][2]}
         assert len(s["argv"]) == len(base["argv"])
-        diff = [(i, x, y) for i, (x, y) in enumerate(zip(base["argv"], s["argv"])) if x != y]
+        pairs = enumerate(zip(base["argv"], s["argv"], strict=True))
+        diff = [(i, x, y) for i, (x, y) in pairs if x != y]
         assert len(diff) == 1
         i, old, new = diff[0]
         assert (base["argv"][i - 1], old, new) == ("--gomea-fos", "lt-b", "rt")
@@ -214,7 +216,7 @@ def _summary(tpl, arm, d, k):
     return s
 
 
-def test_the_report_runs_on_made_up_runs_with_the_round_16_partners(tmp_path, templates):
+def test_the_report_runs_on_made_up_runs_with_the_round_16_partners(tmp_path, templates):  # noqa: F811
     """phase_report.py with the spec of 1br on made-up summaries (no MOSES run): the families,
     60 pooled pairs, Dow out of the pooled families, and the 130 partners found."""
     import csv
@@ -270,7 +272,7 @@ def test_the_report_runs_on_made_up_runs_with_the_round_16_partners(tmp_path, te
 
 def test_the_plan_is_s0_then_the_phase_with_the_partner_requirements():
     assert PLAN["name"] == "server-round22-2026-12" and PLAN["state_dir"] == "server-run22"
-    assert "then" not in PLAN
+    assert PLAN["then"] == "round22b"
     assert PLAN["requires"] == ["plan-done:round21"]
     steps = PLAN["steps"]
     assert [(s["id"], s["type"]) for s in steps] == [("S0", "check"), ("phase1br", "phase")]
@@ -309,10 +311,12 @@ def test_the_round_16_partner_argv_of_the_100k_list_is_base_tls():
         R16 / "sr-Dow.json")["arms"]["BASE-TLS"]["argv"]
 
 
-def test_no_plan_chains_to_or_from_round_22():
-    assert "then" not in PLAN
+def test_only_round22_chains_to_round22b_and_no_plan_chains_to_round22():
     for f in SERVER.glob("plan*.json"):
         assert load(f).get("then") != "round22", f
+        if f.name != "plan22.json":
+            assert load(f).get("then") != "round22b", f
+    assert "then" not in load(SERVER / "plan22b.json")
 
 
 def test_round_21_keeps_its_own_guard():
@@ -327,7 +331,8 @@ def test_the_plan_name_resolves_and_the_help_texts_name_it():
                         'echo "$PLAN"'], cwd=REPO, capture_output=True, text=True, check=True)
     assert r.stdout.strip() == str(SERVER / "plan22.json")
     assert chain.PLAN_FILES["round22"] == "plan22.json"
-    assert [f.name for f in chain.forward(SERVER / "plan22.json")] == ["plan22.json"]
+    assert [f.name for f in chain.forward(SERVER / "plan22.json")] == ["plan22.json",
+                                                                       "plan22b.json"]
     for script in ("_common.sh", "start.sh", "stop.sh", "status.sh", "install_autostart.sh"):
         text = (SERVER / script).read_text()
         assert "round20b|round20c|FILE" in text, script

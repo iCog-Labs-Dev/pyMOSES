@@ -1,0 +1,9 @@
+{
+  "phase": "1bs",
+  "metrics": {
+    "maj5": "evals_to_target"
+  },
+  "primary": [],
+  "secondary": [],
+  "extend": false
+}

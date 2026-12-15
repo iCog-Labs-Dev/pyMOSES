@@ -1,0 +1,29 @@
+{
+  "name": "server-round22b-2026-12",
+  "description": "SERVER-ROUND22B-PREREGISTRATION.md (DRAFT, not approved; do not start; the configs use the agent's recommended defaults D1-D7), phase 1bs: level B of round 21 for maj5. LT-B and RT at fixed N = 16, 256 and 1,024 in the full MOSES loop (the round 12 Boolean base argv with --gomea-pop-size N in place of the dynamic population, --gomea-trace 1), -m 100,000 evaluations, seeds 22001-22040 (fresh): 240 runs (configs/gomea/phase1bs/bool.json, 3,072 MB per run, W 11, wall cap 43,200 s). Then the report (tools/gomea/round22b_report.py: P1 the interaction of round 21 and P2 LT-B vs RT at N = 1,024, Holm across 2, the A1 rule of round 21). round22 chains to this plan; the guard plan-done:round22 stops a start while round 22 is not DONE. No S0 (round22 ran it on the same commit). Agent estimate (before any run): about 40-95 CPU-h, about 4-9 h.",
+  "state_dir": "server-run22b",
+  "requires": [
+    "plan-done:round22"
+  ],
+  "steps": [
+    {
+      "id": "phase1bs",
+      "type": "phase",
+      "phase": "phase1bs",
+      "per_run_mb": 3072
+    },
+    {
+      "id": "report",
+      "type": "choice",
+      "argv": [
+        ".venv/bin/python",
+        "tools/gomea/round22b_report.py",
+        "--results",
+        "{results}",
+        "--out",
+        "{state}/round22b-report"
+      ],
+      "record": "{state}/round22b-report/verdict.json"
+    }
+  ]
+}
