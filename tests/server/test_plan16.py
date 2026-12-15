@@ -316,9 +316,10 @@ def test_datasets_and_fresh_splits_and_no_extension():
 # phase 1bn uses splits 81-90 so that BASE-TLS of round 16 is on the same splits
 # (PHASE1BN-PREREGISTRATION.md, "Data"). Server round 20 (1bp) pairs C++ GP-GOMEA with round 16
 # in the same way (SERVER-ROUND20-PREREGISTRATION.md, "Data"); its GP-GOMEA config (1bp-gpg)
-# and its SB memory probe (1bp-probe, split 81) too.
+# and its SB memory probe (1bp-probe, split 81) too. Server round 22 (1br, RT in place of LT-B)
+# pairs with round 16 in the same way (SERVER-ROUND22-PREREGISTRATION.md, "Rules").
 LATER = ("phase1bl", "phase1bl-a", "phase1bm", "phase1bm-b", "phase1bn", "phase1bo", "phase1bo-a",
-         "phase1bp", "phase1bp-gpg", "phase1bp-probe")
+         "phase1bp", "phase1bp-gpg", "phase1bp-probe", "phase1br")
 
 
 def test_splits_81_to_90_are_new():
