@@ -36,6 +36,9 @@ A manifest (JSON) has these keys:
   without the a + b*f fit (see "Phase 1bn" below).
 * optionally `"wall_progress": true` (Phase 1bn, amendment A3): a pyMoses `-a gomea` arm gets
   the progress against the wall seconds (see "Phase 1bn, amendment A3" below).
+* an arm key `"profiler": "py-spy"` or `"profiler": "cprofile"` (server round 23, phase 1bt;
+  see "Profiler" below): the run of a pyMoses arm runs under that profiler. Without the key
+  nothing changes. `expand` refuses another value, a C++ MOSES arm and an arm with a seed block;
 * optionally `"exemplars": {dataset: {split: exemplar}}` (server round 21, the frozen deme of
   each split): an argv element that is exactly `{exemplar}` gets the exemplar of the run's
   dataset and split (a combo program as `-e` takes it). `expand` refuses the placeholder
@@ -381,6 +384,26 @@ CPU time (`n_evals`, `moses_cpu_s` are MOSES's own); `seed_*_nmse` report the be
 (`seed_lineage.py`) gives the lineage of every program left in the metapopulation and
 `final_lineage` that of the reported program.
 
+Profiler (server round 23, phase 1bt; the arm key `"profiler"`; `sr_profiler.py`):
+
+* The MOSES argv, the budget, the seed, the mem limit (RLIMIT_AS) and the wall cap do not
+  change. The summary's `argv` is the normal command of the run.
+* `"py-spy"`: `py-spy record --rate 50 --subprocesses --format speedscope` (the py-spy of the
+  venv) starts the normal command through a small `/bin/sh` wrapper, which keeps the stdout,
+  the stderr, the exit status and the CPU time of the run apart from the lines of py-spy.
+  py-spy gets the RLIMIT_AS of the run, and the Python process inherits it unchanged. At the
+  wall cap the runner kills the run, then py-spy after a grace time. The run directory gets
+  RUN_ID.speedscope.json.gz and py-spy.log.
+* `"cprofile"`: the boot string gets a cProfile profile; the run directory gets
+  RUN_ID.pstats.gz.
+* When the environment has PROFILER_FALLBACK=cprofile (orchestrate.py sets it when the py-spy
+  self-check of S0 failed), a `"py-spy"` arm runs with cProfile.
+* The summary gets `profiler`: `tool`, `version`, `argv` (the profiled command), `exit_code`
+  (py-spy's own exit status for py-spy, which is 0 also when the run fails; the run's for
+  cProfile), `file`, and for py-spy `samples`, `errors` and `run_cpu_s` (the CPU s of the run
+  without py-spy; the summary's `cpu_s` includes py-spy). With the fallback it also has
+  `requested` ("py-spy") and `fallback` ("cprofile").
+
 Two opt-in seed-block keys (pyMoses only; see `docs/gomea/USAGE.md`):
 
 * `"reserve_empty_every": K` passes `--reserve-empty-every K`: every K-th expansion picks
@@ -415,6 +438,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sr_eval  # noqa: E402
 import sr_linear  # noqa: E402
+import sr_profiler  # noqa: E402
 from hc_progress import ERROR_PREFIX as HC_PROGRESS_ERROR_PREFIX  # noqa: E402
 from wall_progress import ERROR_PREFIX as WALL_PROGRESS_ERROR_PREFIX  # noqa: E402
 
@@ -632,47 +656,77 @@ def _run_one(job: dict) -> dict:
                 f"train_csv={str(run_dir / 'train_scaled.csv')!r}).write, "
                 f"{str(run_dir / 'reseed.json')!r}); "
             )
-        boot = (
-            "import sys; sys.setrecursionlimit(100000); "
-            + lineage
-            + "from pymoses.moses.main.moses_exec import moses_exec; "
-            "sys.exit(moses_exec(['moses', *sys.argv[1:]]))"
-        )
+        boot_prefix = "import sys; sys.setrecursionlimit(100000); " + lineage
+        boot_tail = ("from pymoses.moses.main.moses_exec import moses_exec; "
+                     "sys.exit(moses_exec(['moses', *sys.argv[1:]]))")
+        boot = boot_prefix + boot_tail
         python = str(Path(job["binary"]).with_name("python"))
         argv = [python, "-c", boot, *argv[1:]]
-    (run_dir / "config.json").write_text(json.dumps({**job, "resolved_argv": argv}, indent=2))
+    profiler = job.get("profiler")  # server round 23 (opt-in, the arm key "profiler")
+    run_argv = argv  # the command that runs; the summary's argv stays the normal one
+    if profiler == "cprofile":
+        run_argv = [argv[0], "-c", sr_profiler.cprofile_boot(
+            boot_prefix, boot_tail, run_dir / f"{job['run_id']}.pstats"), *argv[3:]]
+    (run_dir / "config.json").write_text(json.dumps(
+        {**job, "resolved_argv": argv,
+         **({"profiled_argv": run_argv} if profiler == "cprofile" else {})}, indent=2))
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
     t0 = time.monotonic()
     status, exit_code, error = "ok", None, None
     stderr_text = None  # server round 17 (F8): read for the write-error line of hc_progress.py
-    try:
-        proc = subprocess.run(
-            argv,
-            capture_output=True,
-            text=True,
-            timeout=job["wall_cap_s"],
-            # PYTHONPATH: run this repository's pymoses (the run's cwd is its run
-            # directory, so the venv's editable install would win otherwise)
-            env={
-                **os.environ,
-                "OMP_NUM_THREADS": "1",
-                "PYTHONHASHSEED": "0",
-                **({"PYTHONPATH": str(REPO)} if is_pymoses else {}),
-            },
-            cwd=run_dir,
-            preexec_fn=_limit(job.get("mem_limit_mb")),
-        )
-        out, exit_code = proc.stdout, proc.returncode
-        (run_dir / "stderr.txt").write_text(proc.stderr)
-        stderr_text = proc.stderr
-        if exit_code != 0:
-            status, error = "error", (proc.stderr.strip().splitlines() or ["?"])[-1][:300]
-    except subprocess.TimeoutExpired as exc:
-        out = exc.stdout.decode() if isinstance(exc.stdout, bytes) else (exc.stdout or "")
-        stderr_text = (exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes)
-                       else exc.stderr)
-        status = "timeout"
+    prof_rec = None
+    run_env = {
+        **os.environ,
+        "OMP_NUM_THREADS": "1",
+        "PYTHONHASHSEED": "0",
+        **({"PYTHONPATH": str(REPO)} if is_pymoses else {}),
+    }
+    if profiler == "py-spy":
+        # server round 23: the normal command under py-spy (sr_profiler.run_pyspy)
+        r = sr_profiler.run_pyspy(
+            argv, run_dir, job["run_id"], pyspy=sr_profiler.pyspy_binary(argv[0]),
+            env=run_env, timeout=job["wall_cap_s"],
+            preexec_fn=_limit(job.get("mem_limit_mb")))
+        out, exit_code, stderr_text, prof_rec = (r["stdout"], r["exit_code"], r["stderr"],
+                                                 r["record"])
+        (run_dir / "stderr.txt").write_text(stderr_text)
+        if r["timed_out"]:
+            status = "timeout"
+        elif exit_code is None:
+            status, error = "error", "py-spy: no exit status of the run (see py-spy.log)"
+        elif exit_code != 0:
+            status, error = "error", (stderr_text.strip().splitlines() or ["?"])[-1][:300]
+    else:
+        try:
+            proc = subprocess.run(
+                run_argv,
+                capture_output=True,
+                text=True,
+                timeout=job["wall_cap_s"],
+                # PYTHONPATH: run this repository's pymoses (the run's cwd is its run
+                # directory, so the venv's editable install would win otherwise)
+                env=run_env,
+                cwd=run_dir,
+                preexec_fn=_limit(job.get("mem_limit_mb")),
+            )
+            out, exit_code = proc.stdout, proc.returncode
+            (run_dir / "stderr.txt").write_text(proc.stderr)
+            stderr_text = proc.stderr
+            if exit_code != 0:
+                status, error = "error", (proc.stderr.strip().splitlines() or ["?"])[-1][:300]
+        except subprocess.TimeoutExpired as exc:
+            out = exc.stdout.decode() if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+            stderr_text = (exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes)
+                           else exc.stderr)
+            status = "timeout"
     wall = time.monotonic() - t0
+    if profiler == "py-spy":
+        sr_profiler.finish_pyspy(run_dir, job["run_id"], prof_rec)  # gzip, after the wall time
+    elif profiler == "cprofile":
+        prof_rec = sr_profiler.finish_cprofile(run_dir, job["run_id"], run_argv)
+        prof_rec["exit_code"] = exit_code
+    if prof_rec is not None and job.get("profiler_requested"):
+        prof_rec.update(requested=job["profiler_requested"], fallback=profiler)
     after = resource.getrusage(resource.RUSAGE_CHILDREN)
     (run_dir / "stdout.txt").write_text(out)
     n_evals = re.search(r"^n_evals:\s*(\d+)", out, re.M)
@@ -776,6 +830,8 @@ def _run_one(job: dict) -> dict:
         "first_test_nmse": first.get("test_nmse"),
         **seeding,
     }
+    if prof_rec is not None:
+        summary["profiler"] = prof_rec  # server round 23 (only for an arm with "profiler")
     if clip:
         # server round 13: the reported candidate's test NMSE with clipped predictions
         summary["test_nmse_clipped"] = clipped[i_best] if scored else None
@@ -2173,6 +2229,32 @@ def _check_terms_guard(arm: str, a: dict) -> None:
         raise ValueError(f"arm {arm}: terms_guard needs --linear-scaling terms in the argv")
 
 
+def _check_profiler(arm: str, a: dict) -> None:
+    """Server round 23: the arm key "profiler" is "py-spy" or "cprofile", on a pyMoses arm
+    without a seed block (the seed hooks and the reseed process are not profiled)."""
+    if "profiler" not in a:
+        return
+    if a["profiler"] not in sr_profiler.PROFILERS:
+        raise ValueError(f"arm {arm}: profiler must be one of {sr_profiler.PROFILERS}, got "
+                         f"{a['profiler']!r}")
+    if "linear" in a or "standalone" in a or not _is_pymoses(a.get("binary", "")):
+        raise ValueError(f"arm {arm}: the profiler needs a pyMoses arm")
+    if a.get("seed"):
+        raise ValueError(f"arm {arm}: the profiler does not support a seed block")
+
+
+def profiler_of(a: dict) -> dict:
+    """Server round 23: the job keys of an arm's profiler. With PROFILER_FALLBACK=cprofile in
+    the environment (the py-spy self-check of S0 failed), py-spy becomes cProfile."""
+    p = a.get("profiler")
+    if p is None:
+        return {}
+    fb = os.environ.get(sr_profiler.ENV_FALLBACK)
+    if p == "py-spy" and fb == "cprofile":
+        return {"profiler": "cprofile", "profiler_requested": "py-spy"}
+    return {"profiler": p}
+
+
 def _check_linear(arm: str, a: dict) -> None:
     """Server round 14: `"linear"` must be "ols" or "ridge", on an arm with no other key (no
     `argv`: a linear arm has no MOSES run)."""
@@ -2227,6 +2309,7 @@ def expand(manifest: dict, out_root: Path, repo: Path) -> list[dict]:
         _check_linear(arm, a)  # server round 14: refuse the manifest before any run
         _check_standalone(arm, a)  # the IT linkage study
         _check_terms_guard(arm, a)  # server round 13
+        _check_profiler(arm, a)  # server round 23
     clip = manifest.get("clip_test_nmse", False)  # server round 13 (opt-in)
     if not isinstance(clip, bool):
         raise ValueError(f"clip_test_nmse must be true or false, got {clip!r}")
@@ -2353,6 +2436,7 @@ def expand(manifest: dict, out_root: Path, repo: Path) -> list[dict]:
                         **({"cpp_progress": True} if cpp_progress else {}),
                         **({"select_raw": True} if select_raw else {}),
                         **({"wall_progress": True} if wall_progress else {}),
+                        **profiler_of(a),  # server round 23
                     }
                 )
     return jobs

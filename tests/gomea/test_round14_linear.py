@@ -572,11 +572,15 @@ def test_expand_gives_the_jobs_of_ad0c8d8_for_every_committed_manifest(tmp_path)
         jobs = runner.expand(m, Path("/o"), REPO)
         assert jobs and all(j.get(key) is True for j in jobs), f
         m.pop(key)
+        # server round 23: the arm key "profiler" (1bt) is new too; it goes the same way
+        drop = {key, "profiler", "profiler_requested"}
+        for a in m["arms"].values():
+            a.pop("profiler", None)
         t = tmp_path / "without-anytime" / f.parent.name / f.name
         t.parent.mkdir(parents=True, exist_ok=True)
         t.write_text(json.dumps(m))
         stripped.append((str(t), json.loads(json.dumps(
-            [{k: v for k, v in j.items() if k != key} for j in jobs]))))
+            [{k: v for k, v in j.items() if k not in drop} for j in jobs]))))
     assert len(stripped) >= 4
     assert sum("phase1bl" in t or "smoke17-1bl" in t for t, _ in stripped) >= 12  # round 17
     old_jobs = json.loads(subprocess.run(
