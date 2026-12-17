@@ -49,7 +49,7 @@ The server is a container. ptrace can be blocked there.
 - `plan22b.json` gets `"then": "round23"`. This is the only change to round 22b. It changes no run of round 22b.
 - Steps: S0 (pytest, repro and the py-spy self-check; the commit differs from round 22), then phase 1bt, then the report.
 - `tools/server/setup.sh` installs `py-spy==0.4.4` in `.venv`, next to pytest.
-- Requirements before phase 1bt: the 6 datasets with splits 81 and 86; at least 5 GB free in /tmp and 20 GB free in the results folder (as round 22).
+- Requirements before phase 1bt: the 6 datasets with splits 81 and 86; at least 20 GB free in the results folder. No minimum for /tmp (amendment R2).
 
 ### Two ways to start
 
@@ -133,3 +133,13 @@ The RV16 review of the build gave 3 Important findings and 5 Nits. The user chos
 | N5 | With call cycles, the cProfile bucket split is an approximation. It affects only PROF-CPROF and the fallback. |
 
 Start: rounds 22 and 22b finished on 2026-12-16 from `build/round22-rt`, so round 23 does not start through the chain. The user starts it by hand (`start.sh --plan round23`). The guard `plan-done:round22b` is true on the server.
+
+## 11. Amendment R2 (2026-12-17, before any run)
+
+The server's `/tmp` is only 1 GB, and always was (the user, 2026-12-17). The rule "5 GB free in /tmp" can never be true there, so the orchestrator would skip phase 1bt. In round 22, S0 pytest filled `/tmp` (152 tests failed with "No space left on device"). The MOSES runs do not use `/tmp`.
+
+The user approved this change ("yes, make the change and push after review"):
+
+- S0 runs pytest with its temporary files in `{state}/pytest-tmp` on the results volume, not in `/tmp`. The orchestrator deletes that folder after S0. Only plans that ask for it get this setting, so other plans do not change.
+- Phase 1bt requires only 20 GB free on the results volume. The `/tmp` minimum is removed.
+- `SERVER-RUN.md`: the round 23 server steps no longer ask for 5 GB free in `/tmp`. The user still clears `/tmp/pytest-of-jovyan` before the start.
