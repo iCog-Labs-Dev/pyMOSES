@@ -187,6 +187,40 @@ def test_the_disk_requirement():
     assert f("disk-free:/tmp=x").startswith("bad requirement")
 
 
+def test_the_profile_files_go_into_the_final_bundle_only(tmp_path, monkeypatch):
+    """Amendment R1, I1: *.speedscope.json.gz, *.pstats.gz and py-spy.log of a run go into the
+    final bundle (finish), not into the hourly one; moses.log never does."""
+    import tarfile
+
+    import orchestrate
+
+    monkeypatch.setattr(orchestrate, "RES", tmp_path)
+    r = orchestrate.Round(SERVER / "plan23.json")
+    spy = tmp_path / "phase1bt" / "phase1bt-sr" / "runs" / "Air__PROF-SPY__s81"
+    cpr = tmp_path / "phase1bt" / "phase1bt-sr-cprof" / "runs" / "Air__PROF-CPROF__s81"
+    for d, files in ((spy, ("summary.json", "Air__PROF-SPY__s81.speedscope.json.gz",
+                            "py-spy.log", "moses.log", "candidates.json")),
+                     (cpr, ("summary.json", "Air__PROF-CPROF__s81.pstats.gz", "stderr.txt"))):
+        d.mkdir(parents=True)
+        for f in files:
+            (d / f).write_text("{}\n")
+
+    def names(final):
+        with tarfile.open(orchestrate.make_bundle(r, final=final)) as tf:
+            return sorted(n.split("/runs/")[1] for n in tf.getnames() if "/runs/" in n)
+
+    assert names(False) == ["Air__PROF-CPROF__s81/summary.json",
+                            "Air__PROF-SPY__s81/summary.json"]
+    assert names(True) == ["Air__PROF-CPROF__s81/Air__PROF-CPROF__s81.pstats.gz",
+                           "Air__PROF-CPROF__s81/summary.json",
+                           "Air__PROF-SPY__s81/Air__PROF-SPY__s81.speedscope.json.gz",
+                           "Air__PROF-SPY__s81/py-spy.log",
+                           "Air__PROF-SPY__s81/summary.json"]
+    src = (SERVER / "orchestrate.py").read_text()
+    assert "b = make_bundle(self, final=True)" in src  # finish() writes the final bundle
+    assert "        make_bundle(r)\n" in src  # --bundle (by hand) stays small
+
+
 # ---- the self-check and the fallback (a rig with fake phases)
 
 
@@ -238,7 +272,7 @@ def _pyspy_works() -> bool:
         return False
     import pyspy_selfcheck
 
-    return pyspy_selfcheck.check(str(PY), str(PYSPY), None, 0.8)["ok"]
+    return pyspy_selfcheck.check(str(PY), str(PYSPY), None, 1.5)["ok"]
 
 
 @pytest.mark.skipif(not _pyspy_works(), reason="no py-spy that can trace a child here")

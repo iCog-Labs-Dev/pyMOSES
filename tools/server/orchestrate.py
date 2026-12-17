@@ -129,6 +129,10 @@ RUN_FILES = {"summary.json", "manifest.json", "events.jsonl", "environment.json"
              "longrand-p.json", "knob-cap.json", "const-opt-choice.json",
              "hc_progress.jsonl",  # round 17: the HC progress lines (one per deme)
              "progress.csv"}  # round 20: the GP-GOMEA progress per generation
+# Server round 23 (amendment R1, I1): the profile files of a run go into the FINAL bundle only
+# (they are large; the hourly bundles stay small). A run folder of another plan has none.
+FINAL_RUN_SUFFIXES = (".speedscope.json.gz", ".pstats.gz")
+FINAL_RUN_FILES = {"py-spy.log"}
 # What one plan's environment must not give to the next plan of a chain.
 CHAIN_ENV_DROP = ("RETRY_FAILED", "REPRO_ONLY", "PLAN", "ORCH_CHAINED", "ORCH_NO_CHAIN",
                   "PROFILER_FALLBACK")
@@ -1012,7 +1016,7 @@ class Round:
         self.write_summary()
         self.event("round_end", steps={k: v.get("status") for k, v in self.state["steps"].items()})
         self.log("round finished; writing the final bundle")
-        b = make_bundle(self)
+        b = make_bundle(self, final=True)
         final = self.sd / f"bundle-final-{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.tar.gz"
         shutil.copyfile(b, final)
         self.event("bundle", path=str(final), bytes=final.stat().st_size, final=True)
@@ -1210,9 +1214,11 @@ def start_next(r: Round, locks: list) -> None:
     r.log(f"chain: start.sh of {then} returned {rc}")
 
 
-def make_bundle(r: Round) -> Path:
+def make_bundle(r: Round, final: bool = False) -> Path:
     """bundle-latest.tar.gz: server-run/ (no bundles), every summary/manifest/events file
-    of the round's phases, the report dirs, the phase logs and the git HEAD."""
+    of the round's phases, the report dirs, the phase logs and the git HEAD. With `final`
+    (the bundle at the end of the round; server round 23) also the profile files of the runs
+    (FINAL_RUN_SUFFIXES, FINAL_RUN_FILES)."""
     out = r.sd / "bundle-latest.tar.gz"
     tmp = r.sd / f".bundle-{os.getpid()}.tar.gz.tmp"
     added: set[str] = set()
@@ -1247,7 +1253,8 @@ def make_bundle(r: Round) -> Path:
                 for f in files:
                     if f in BUNDLE_SKIP:
                         continue
-                    if rep or f in RUN_FILES:
+                    if rep or f in RUN_FILES or (final and (
+                            f in FINAL_RUN_FILES or f.endswith(FINAL_RUN_SUFFIXES))):
                         add(tf, Path(dirpath) / f)
         for ph in r.phases:
             for f in glob.glob(str(RES / f"{ph}*.log")):
