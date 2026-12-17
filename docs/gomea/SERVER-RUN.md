@@ -2433,3 +2433,80 @@ in `../gomea-results/server-run22b/`.
 * **S0 and the Boolean manifests:** the 1bs manifest names the code commit `523eaf8`, as the 14
   other Boolean manifests. If `pymoses`, `benchmarks` or `pyproject.toml` change before the push,
   set the `commit` of all 15 files to the new code commit.
+
+## Round 23 (approved by the user, with amendments R1 and R2; started by hand)
+
+The round (`SERVER-ROUND23-PREREGISTRATION.md`) is a CPU profile of BASE-TLS at 100K. One phase,
+1bt (`configs/gomea/phase1bt`: PROF-SPY with py-spy, 12 runs; PROF-CPROF with cProfile, 2 runs;
+REF-PLAIN without a profiler, 2 runs; 16 MOSES runs, 8,192 MB and 36,000 s each), then the
+report step (`tools/gomea/round23_profile_report.py`, into
+`../gomea-results/server-run23/round23-report/`). The plan is **round23**
+(`tools/server/plan23.json`). Its state is in `../gomea-results/server-run23/`.
+
+* **S0:** pytest, the repro check and the py-spy self-check. The server `/tmp` is only 1 GB, so
+  S0 pytest keeps its temporary files in `../gomea-results/server-run23/pytest-tmp/` on the
+  results volume (amendment R2). The orchestrator deletes that folder after S0.
+* **The py-spy self-check:** when it fails, `server-run23/profiler.json` gets
+  `profiler_fallback cprofile`, and PROF-SPY runs with cProfile. The round summary shows it.
+* **The guard:** `plan23.json` has `"requires": ["plan-done:round22b"]`.
+
+**One-time server steps before the round:**
+
+1. Make sure that round 22b ended:
+
+       bash tools/server/status.sh --plan round22b
+
+   It must show `DONE`. Rounds 22 and 22b are `DONE`, so round 23 does not start through the
+   chain. You start it by hand (step 8).
+2. Clear the old pytest folders:
+
+       rm -rf /tmp/pytest-of-jovyan
+
+3. Check the free space:
+
+       df -h ../gomea-results
+
+   The volume of `../gomea-results` must have at least 20 GB free. There is no minimum for
+   `/tmp`. If the space is not sufficient, free space first (old bundles, old pytest folders). Do not
+   delete results of earlier rounds that are not in a bundle on the local machine.
+4. Get the branch. The server is on `build/round22-rt`:
+
+       git fetch
+       git checkout build/round23-profile
+       git pull --ff-only
+
+5. Run the set-up again:
+
+       bash tools/server/setup.sh
+
+   It must end with `SETUP OK`. It installs py-spy 0.4.4. `py-spy WARN` is not a stop: the
+   self-check then fails and PROF-SPY runs with cProfile.
+6. Check for old state:
+
+       ls -d ../gomea-results/server-run23
+
+   It must show "No such file or directory". If it exists, move it aside. Never delete it:
+
+       ts=$(date +%s); [ -e ../gomea-results/server-run23 ] && mv ../gomea-results/server-run23 ../gomea-results/server-run23.old-$ts
+
+7. Remove the autostart block of the round 22 chain:
+
+       bash tools/server/uninstall_autostart.sh
+
+8. Start the round by hand:
+
+       bash tools/server/start.sh --plan round23
+
+9. Install the autostart for round 23:
+
+       bash tools/server/install_autostart.sh --plan round23
+
+   After a pod restart it resumes round 23 when it is not `DONE`.
+
+That is all. Do not run a separate smoke test on the server. **Bring back the final bundle of
+`server-run23/`.** Only the final bundle has the profile files of the runs
+(`*.speedscope.json.gz`, `*.pstats.gz`, `py-spy.log`).
+
+**Following and stopping:** `status.sh`, `stop.sh` and `start.sh` with `--plan round23`;
+`tail -f ../gomea-results/server-run23/run.log`. After a stop, `start.sh --plan round23` goes on
+from the first step that is not done; runs with a `summary.json` do not run again.
