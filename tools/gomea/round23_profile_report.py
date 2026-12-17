@@ -36,12 +36,15 @@ Outputs in OUT (section 7.2):
    counts and the time per call.
 7. identity.csv: PROF-SPY and REF-PLAIN on the same dataset and split: the evaluation count
    and the final program string. A difference shows non-determinism, not a py-spy effect.
-8. overhead.csv: wall s of PROF-SPY / REF-PLAIN on the same dataset and split; a ratio above
-   1.10 is flagged. The runs share the machine, so the ratio has noise.
+8. overhead.csv (amendment R1, I3): the main check is the CPU ratio, `profiler.run_cpu_s` of
+   PROF-SPY (the run without py-spy; `cpu_s` when it is missing) / `cpu_s` of REF-PLAIN on the
+   same dataset and split; a ratio above 1.10 is flagged. The wall ratio is secondary and has
+   no flag: REF-PLAIN runs after PROF-SPY, on a machine with less load (a bias).
 
 Also report.md (the tables as text and the notes) and verdict.json (the plan's record): the
-run counts, the fallback, the targets of section 7.3 (each bucket with a mean exclusive share
-of at least 30 %, else the two largest buckets), the buckets whose shares per dataset or per
+run counts, the fallback, the targets of section 7.3 (each algorithm bucket with a mean
+exclusive share of at least 30 %, else the two largest algorithm buckets; amendment R1, N2:
+harness and other are reported but never targets), the buckets whose shares per dataset or per
 third differ by more than 20 percentage points, the identity and the overhead checks.
 
 The py-spy fallback (section 4): when S0's self-check failed, PROF-SPY ran with cProfile. The
@@ -74,9 +77,14 @@ SUMMARY_KEYS = ("run_id", "task", "arm", "seed", "status", "error", "exit_code",
 THIRDS = ("early", "middle", "late")
 TOP_N = 25
 TARGET_SHARE = 0.30
+ALGORITHM_BUCKETS = ("eval", "tls", "reduct", "knobs", "gomea", "score")  # 7.3 (R1, N2)
 SPREAD_PP = 0.20
 OVERHEAD_FLAG = 1.10
 FALLBACK_NOTE = "cProfile fallback: functions with many calls are inflated"
+CYCLE_NOTE = ("cProfile bucket split: with call cycles (recursion) the split of the own time "
+              "over the callers is an approximation")
+WALL_NOTE = ("overhead: the CPU ratio is the check; the wall ratio is biased, as REF-PLAIN "
+             "runs after PROF-SPY on a machine with less load")
 
 
 # ---- the rules
@@ -197,6 +205,9 @@ def pstats_profile(path: Path, bk: Buckets) -> dict:
     own = {k: bk.frame(k[0], k[2]) for k in stats}
     memo: dict = {}
 
+    # Amendment R1, N5: with call cycles (recursion) this split is an approximation: a
+    # function in a cycle is cut off from the callers already on the walk (`seen`), and `memo`
+    # keeps the first result whatever `seen` was. No exact split exists without the stacks.
     def dist(f, seen=frozenset()) -> dict:
         """The bucket shares of time spent in `f` (own rule, else its callers by `ct`)."""
         if own.get(f) is not None:
@@ -457,26 +468,38 @@ def main(argv: list[str] | None = None) -> int:
                         "plain_n_evals": q.get("n_evals"), "same_n_evals": same_e,
                         "same_final_program": same_p,
                         "spy_profiler": (s.get("profiler") or {}).get("tool")})
+        sp = s.get("profiler") or {}
+        cs = sp.get("run_cpu_s") if sp.get("run_cpu_s") is not None else s.get("cpu_s")
+        cp = q.get("cpu_s")
+        cpu_ratio = cs / cp if cs and cp else None
         ws, wp = s.get("wall_s"), q.get("wall_s")
-        ratio = ws / wp if ws and wp else None
-        oh_rows.append({"dataset": s["task"], "split": s["seed"], "spy_wall_s": _r(ws, 1),
-                        "plain_wall_s": _r(wp, 1), "ratio": _r(ratio, 4),
-                        "flagged": ratio is not None and ratio > OVERHEAD_FLAG,
-                        "spy_profiler": (s.get("profiler") or {}).get("tool")})
+        wall_ratio = ws / wp if ws and wp else None
+        oh_rows.append({"dataset": s["task"], "split": s["seed"], "spy_cpu_s": _r(cs, 1),
+                        "spy_cpu_source": "run_cpu_s" if sp.get("run_cpu_s") is not None
+                        else "cpu_s", "plain_cpu_s": _r(cp, 1),
+                        "cpu_ratio": _r(cpu_ratio, 4),
+                        "flagged": cpu_ratio is not None and cpu_ratio > OVERHEAD_FLAG,
+                        "spy_wall_s": _r(ws, 1), "plain_wall_s": _r(wp, 1),
+                        "wall_ratio": _r(wall_ratio, 4),
+                        "wall_above_1_10": wall_ratio is not None and wall_ratio > OVERHEAD_FLAG,
+                        "spy_profiler": sp.get("tool")})
     _write_csv(out / "identity.csv", id_rows,
                ["dataset", "split", "spy_status", "plain_status", "spy_n_evals", "plain_n_evals",
                 "same_n_evals", "same_final_program", "spy_profiler"])
     _write_csv(out / "overhead.csv", oh_rows,
-               ["dataset", "split", "spy_wall_s", "plain_wall_s", "ratio", "flagged",
+               ["dataset", "split", "spy_cpu_s", "spy_cpu_source", "plain_cpu_s", "cpu_ratio",
+                "flagged", "spy_wall_s", "plain_wall_s", "wall_ratio", "wall_above_1_10",
                 "spy_profiler"])
 
     # section 7.3: the targets and the spread flags (fixed before the run)
-    means = {r["bucket"]: r["mean_excl"] for r in main_rows if r["mean_excl"] is not None}
+    # (amendment R1, N2: only the algorithm buckets; harness and other are never targets)
+    means = {r["bucket"]: r["mean_excl"] for r in main_rows
+             if r["mean_excl"] is not None and r["bucket"] in ALGORITHM_BUCKETS}
     targets = sorted((b for b, v in means.items() if v >= TARGET_SHARE), key=lambda b: -means[b])
-    rule = "share >= 30 %"
+    rule = "algorithm bucket share >= 30 %"
     if not targets:
         targets = sorted(means, key=lambda b: (-means[b], b))[:2]
-        rule = "no bucket reaches 30 %: the two largest buckets"
+        rule = "no algorithm bucket reaches 30 %: the two largest algorithm buckets"
 
     def spread(rows):
         flag = {}
@@ -492,6 +515,10 @@ def main(argv: list[str] | None = None) -> int:
     if not with_thirds:
         notes.append("no speedscope profile: the thirds and the inclusive shares are not "
                      "available")
+    if fb or cp_rows:
+        notes.append(CYCLE_NOTE)  # amendment R1, N5
+    if oh_rows:
+        notes.append(WALL_NOTE)  # amendment R1, I3
     verdict = {
         "phase": PHASE,
         "runs": {arm: len(v) for arm, v in runs.items()},
@@ -506,7 +533,10 @@ def main(argv: list[str] | None = None) -> int:
         "identity_all_same": bool(id_rows) and all(r["same_n_evals"] and r["same_final_program"]
                                                    for r in id_rows),
         "identity_pairs": len(id_rows),
+        "overhead_check": "cpu_ratio",
         "overhead_flagged": [f"{r['dataset']}:s{r['split']}" for r in oh_rows if r["flagged"]],
+        "overhead_wall_above_1_10": [f"{r['dataset']}:s{r['split']}" for r in oh_rows
+                                     if r["wall_above_1_10"]],
         "notes": notes,
     }
     (out / "verdict.json").write_text(json.dumps(verdict, indent=2) + "\n")
@@ -536,8 +566,9 @@ def main(argv: list[str] | None = None) -> int:
     md += ["", "## 7. Identity check", ""] + table(
         id_rows, ["dataset", "split", "spy_n_evals", "plain_n_evals", "same_n_evals",
                   "same_final_program"])
-    md += ["", "## 8. Overhead check (flag above 1.10)", ""] + table(
-        oh_rows, ["dataset", "split", "spy_wall_s", "plain_wall_s", "ratio", "flagged"])
+    md += ["", "## 8. Overhead check (CPU ratio, flag above 1.10)", "", WALL_NOTE + ".", ""]
+    md += table(oh_rows, ["dataset", "split", "spy_cpu_s", "plain_cpu_s", "cpu_ratio", "flagged",
+                          "spy_wall_s", "plain_wall_s", "wall_ratio"])
     (out / "report.md").write_text("\n".join(md) + "\n")
     print(json.dumps({k: verdict[k] for k in ("prof_spy_runs_used", "targets",
                                               "profiler_fallback", "identity_all_same",

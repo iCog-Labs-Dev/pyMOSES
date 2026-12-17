@@ -211,7 +211,8 @@ def test_thirds_inclusive_harness_and_targets(tmp_path):
     assert float(m["tls"]["mean_incl"]) == pytest.approx(30 / 90)
     assert float(m["gomea"]["mean_incl"]) == pytest.approx(1.0)
     assert float(m["tls"]["mean_excl"]) == 0
-    assert v["targets"] == ["eval", "gomea"] and v["target_rule"] == "share >= 30 %"
+    assert v["targets"] == ["eval", "gomea"]
+    assert v["target_rule"] == "algorithm bucket share >= 30 %"
     assert v["spread_over_20pp"]["per_third"]["eval"] == pytest.approx(1.0)
     assert v["spread_over_20pp"]["per_dataset"] == {}
     top = rows(out / "top_functions.csv")
@@ -233,23 +234,46 @@ def test_without_a_bucket_of_30_percent_the_two_largest_are_the_targets(tmp_path
     assert v["targets"] == ["eval", "tls"] and "two largest" in v["target_rule"]
 
 
-def test_identity_and_overhead_against_ref_plain(tmp_path):
+def test_harness_and_other_are_never_targets(tmp_path):
+    """Amendment R1, N2: only eval, tls, reduct, knobs, gomea and score can be targets."""
     res = tmp_path / "res"
-    put_run(res, "PROF-SPY", "Air", 81, order=["eval"] * 10, wall=1210.0)
-    put_run(res, "PROF-SPY", "Tow", 81, order=["eval"] * 10, wall=1050.0, n_evals=99990)
+    order = ["harness"] * 40 + ["other"] * 35 + ["eval"] * 15 + ["gomea"] * 10
+    put_run(res, "PROF-SPY", "Air", 81, order=order)
+    out, v = run_report(tmp_path, res)
+    m = by(rows(out / "main.csv"), "bucket")
+    assert float(m["harness"]["mean_excl"]) == pytest.approx(0.40)  # reported
+    assert float(m["other"]["mean_excl"]) == pytest.approx(0.35)
+    assert v["targets"] == ["eval", "gomea"]
+    assert v["target_rule"].startswith("no algorithm bucket reaches 30 %")
+
+
+def test_identity_and_overhead_against_ref_plain(tmp_path):
+    """Amendment R1, I3: the CPU ratio (run_cpu_s of PROF-SPY / cpu_s of REF-PLAIN) is the
+    check with the flag; the wall ratio is secondary, without a flag."""
+    res = tmp_path / "res"
+    put_run(res, "PROF-SPY", "Air", 81, order=["eval"] * 10, wall=1050.0, cpu=1300.0,
+            run_cpu=1150.0)
+    put_run(res, "PROF-SPY", "Tow", 81, order=["eval"] * 10, wall=1210.0, n_evals=99990,
+            cpu=1200.0, run_cpu=1050.0)
     put_run(res, "PROF-SPY", "Con", 81, order=["eval"] * 10)
-    put_run(res, "REF-PLAIN", "Air", 81, wall=1000.0)
-    put_run(res, "REF-PLAIN", "Tow", 81, wall=1000.0, program="+($1 $3)")
+    put_run(res, "REF-PLAIN", "Air", 81, wall=1000.0, cpu=1000.0)
+    put_run(res, "REF-PLAIN", "Tow", 81, wall=1000.0, cpu=1000.0, program="+($1 $3)")
     out, v = run_report(tmp_path, res)
     ids = by(rows(out / "identity.csv"), "dataset")
     assert set(ids) == {"Air", "Tow"}  # Con has no REF-PLAIN run
     assert ids["Air"]["same_n_evals"] == "True" and ids["Air"]["same_final_program"] == "True"
     assert ids["Tow"]["same_n_evals"] == "False" and ids["Tow"]["same_final_program"] == "False"
     oh = by(rows(out / "overhead.csv"), "dataset")
-    assert float(oh["Air"]["ratio"]) == pytest.approx(1.21) and oh["Air"]["flagged"] == "True"
-    assert float(oh["Tow"]["ratio"]) == pytest.approx(1.05) and oh["Tow"]["flagged"] == "False"
+    assert float(oh["Air"]["cpu_ratio"]) == pytest.approx(1.15) and oh["Air"]["flagged"] == "True"
+    assert oh["Air"]["spy_cpu_source"] == "run_cpu_s"  # not cpu_s, which includes py-spy
+    assert float(oh["Air"]["wall_ratio"]) == pytest.approx(1.05)
+    assert float(oh["Tow"]["cpu_ratio"]) == pytest.approx(1.05) and oh["Tow"]["flagged"] == "False"
+    assert float(oh["Tow"]["wall_ratio"]) == pytest.approx(1.21)
+    assert oh["Tow"]["wall_above_1_10"] == "True"
     assert v["identity_all_same"] is False and v["identity_pairs"] == 2
-    assert v["overhead_flagged"] == ["Air:s81"]
+    assert v["overhead_check"] == "cpu_ratio" and v["overhead_flagged"] == ["Air:s81"]
+    assert v["overhead_wall_above_1_10"] == ["Tow:s81"]
+    assert rep.WALL_NOTE in v["notes"] and rep.WALL_NOTE in (out / "report.md").read_text()
 
 
 def test_runs_that_are_not_ok_do_not_count(tmp_path):
@@ -296,8 +320,9 @@ def test_the_cprofile_fallback_and_prof_cprof(tmp_path):
     put_run(res, "PROF-CPROF", "Air", 81, pst=_pst())
     out, v = run_report(tmp_path, res, state)
     assert v["profiler_fallback"] == "cprofile" and v["profile_sources"] == ["cprofile"]
-    assert rep.FALLBACK_NOTE in v["notes"]
+    assert rep.FALLBACK_NOTE in v["notes"] and rep.CYCLE_NOTE in v["notes"]
     assert rep.FALLBACK_NOTE in (out / "report.md").read_text()
+    assert rep.CYCLE_NOTE in (out / "report.md").read_text()
     m = by(rows(out / "main.csv"), "bucket")
     assert float(m["eval"]["mean_excl"]) == pytest.approx(0.75)
     assert m["eval"]["mean_incl"] == ""
