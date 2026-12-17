@@ -42,7 +42,7 @@ def _pyspy_works() -> bool:
     sys.path.insert(0, str(REPO / "tools" / "server"))
     import pyspy_selfcheck
 
-    return pyspy_selfcheck.check(sys.executable, str(PYSPY), None, 0.8)["ok"]
+    return pyspy_selfcheck.check(sys.executable, str(PYSPY), None, 1.5)["ok"]
 
 
 needs_pyspy = pytest.mark.skipif(not _pyspy_works(),
@@ -251,3 +251,82 @@ def test_the_parsers():
     assert sr_profiler.parse_times("0m0.000000s 0m0.000000s\n0m1.000000s 0m0.250000s\n") \
         == pytest.approx(1.25)
     assert sr_profiler.parse_times("") is None
+
+
+# ---- amendment R1
+
+
+def _pids_with(marker: str) -> list[int]:
+    return _alive(marker)
+
+
+@needs_pyspy
+def test_when_py_spy_dies_no_run_or_shell_is_left(tmp_path):
+    """I2: py-spy gets SIGKILL during a run (a tiny busy script, no MOSES). run_pyspy then kills
+    the run and the wrapper shell by their PIDs; no process is left."""
+    import threading
+
+    script = tmp_path / "busy_i2.py"
+    script.write_text("import time\nt = time.monotonic()\n"
+                      "while time.monotonic() - t < 120:\n    sum(range(1000))\n")
+    out: dict = {}
+    th = threading.Thread(target=lambda: out.update(sr_profiler.run_pyspy(
+        [sys.executable, str(script)], tmp_path, "i2", pyspy=str(PYSPY), env=None,
+        timeout=300, preexec_fn=None)))
+    t0 = time.monotonic()
+    th.start()
+    pids = tmp_path / ".profiled.pids"
+    while not pids.exists() or len(pids.read_text().split()) < 2:
+        assert time.monotonic() - t0 < 30
+        time.sleep(0.05)
+    time.sleep(0.5)
+    spy = [p for p in _alive(str(tmp_path / "i2.speedscope.json")) if p != os.getpid()]
+    assert len(spy) == 1
+    os.kill(spy[0], 9)
+    th.join(timeout=60)
+    assert not th.is_alive() and time.monotonic() - t0 < 60
+    shell, run = (int(x) for x in pids.read_text().split()) if pids.exists() else (None, None)
+    rec = out["record"]
+    assert len(rec["orphans_killed"]) >= 1
+    assert out["exit_code"] == -9  # the run got SIGKILL; the shell wrote 137
+    time.sleep(0.3)
+    assert _alive(str(script)) == [] and _alive(".profiled.pids") == []
+    assert shell is None or not Path(f"/proc/{shell}").exists() or \
+        Path(f"/proc/{shell}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z"
+
+
+def test_the_cprofile_run_at_the_wall_cap_writes_its_stats(tmp_path):
+    """N3: at the cap a cProfile run gets SIGTERM; the boot string's handler ends it through
+    the `finally`, so the pstats file exists; then the run has ended."""
+    pkg = tmp_path / "lib" / "pymoses" / "moses" / "main"
+    pkg.mkdir(parents=True)
+    for d in (tmp_path / "lib" / "pymoses", tmp_path / "lib" / "pymoses" / "moses", pkg):
+        (d / "__init__.py").write_text("")
+    (pkg / "moses_exec.py").write_text(
+        "def spin():\n    return sum(i * i for i in range(10000))\n"
+        "def moses_exec(argv):\n    while True:\n        spin()\n")
+    prefix = "import sys; sys.setrecursionlimit(100000); "
+    tail = ("from pymoses.moses.main.moses_exec import moses_exec; "
+            "sys.exit(moses_exec(['moses', *sys.argv[1:]]))")
+    boot = sr_profiler.cprofile_boot(prefix, tail, tmp_path / "n3.pstats")
+    t0 = time.monotonic()
+    r = sr_profiler.run_cprofile([sys.executable, "-c", boot, "-m", "5"], cwd=tmp_path,
+                                 env={**os.environ, "PYTHONPATH": str(tmp_path / "lib")},
+                                 timeout=2, preexec_fn=None)
+    assert r["timed_out"] is True and r["exit_code"] == 143
+    assert time.monotonic() - t0 < 60
+    # the calls that ended are in the file; a frame that the SIGTERM unwinds (moses_exec
+    # here) may be missing, as cProfile can count a call only when it ends
+    names = {k[2] for k in marshal.loads((tmp_path / "n3.pstats").read_bytes())}
+    assert "spin" in names
+
+
+def test_a_run_without_a_profiler_keeps_the_old_boot_string(tmp_path, monkeypatch):
+    """N3: the boot string and the argv of a run without "profiler" are those of 6d32d74."""
+    monkeypatch.setenv("FAKE_S", "0.1")
+    s = runner._run_one(job(tmp_path, with_pyspy=False))
+    assert s["argv"][1:3] == ["-c", "import sys; sys.setrecursionlimit(100000); from "
+                              "pymoses.moses.main.moses_exec import moses_exec; "
+                              "sys.exit(moses_exec(['moses', *sys.argv[1:]]))"]
+    cfg = json.loads((tmp_path / "run" / "config.json").read_text())
+    assert "profiled_argv" not in cfg and "profiler" not in s

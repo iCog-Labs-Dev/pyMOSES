@@ -392,10 +392,13 @@ Profiler (server round 23, phase 1bt; the arm key `"profiler"`; `sr_profiler.py`
   venv) starts the normal command through a small `/bin/sh` wrapper, which keeps the stdout,
   the stderr, the exit status and the CPU time of the run apart from the lines of py-spy.
   py-spy gets the RLIMIT_AS of the run, and the Python process inherits it unchanged. At the
-  wall cap the runner kills the run, then py-spy after a grace time. The run directory gets
-  RUN_ID.speedscope.json.gz and py-spy.log.
+  wall cap the runner kills the run, then py-spy after a grace time. When py-spy ends (also
+  when it dies), the runner kills the run and the wrapper by their PIDs if they are still
+  alive (amendment R1, I2). The run directory gets RUN_ID.speedscope.json.gz and py-spy.log.
 * `"cprofile"`: the boot string gets a cProfile profile; the run directory gets
-  RUN_ID.pstats.gz.
+  RUN_ID.pstats.gz. At the wall cap the run gets SIGTERM (a handler in the boot string ends
+  it through the `finally` that writes the stats), then SIGKILL after a grace time
+  (amendment R1, N3). A run without "profiler" does not change.
 * When the environment has PROFILER_FALLBACK=cprofile (orchestrate.py sets it when the py-spy
   self-check of S0 failed), a `"py-spy"` arm runs with cProfile.
 * The summary gets `profiler`: `tool`, `version`, `argv` (the profiled command), `exit_code`
@@ -696,6 +699,18 @@ def _run_one(job: dict) -> dict:
             status, error = "error", "py-spy: no exit status of the run (see py-spy.log)"
         elif exit_code != 0:
             status, error = "error", (stderr_text.strip().splitlines() or ["?"])[-1][:300]
+    elif profiler == "cprofile":
+        # amendment R1, N3: SIGTERM at the wall cap, so the stats are written (sr_profiler)
+        r = sr_profiler.run_cprofile(run_argv, env=run_env, cwd=run_dir,
+                                     timeout=job["wall_cap_s"],
+                                     preexec_fn=_limit(job.get("mem_limit_mb")))
+        out, exit_code, stderr_text = r["stdout"], r["exit_code"], r["stderr"]
+        cprof_rc = exit_code  # the process's own status, also at the cap (for the record)
+        (run_dir / "stderr.txt").write_text(stderr_text)
+        if r["timed_out"]:
+            status, exit_code = "timeout", None  # as a plain run at the cap
+        elif exit_code != 0:
+            status, error = "error", (stderr_text.strip().splitlines() or ["?"])[-1][:300]
     else:
         try:
             proc = subprocess.run(
@@ -724,7 +739,7 @@ def _run_one(job: dict) -> dict:
         sr_profiler.finish_pyspy(run_dir, job["run_id"], prof_rec)  # gzip, after the wall time
     elif profiler == "cprofile":
         prof_rec = sr_profiler.finish_cprofile(run_dir, job["run_id"], run_argv)
-        prof_rec["exit_code"] = exit_code
+        prof_rec["exit_code"] = cprof_rc
     if prof_rec is not None and job.get("profiler_requested"):
         prof_rec.update(requested=job["profiler_requested"], fallback=profiler)
     after = resource.getrusage(resource.RUSAGE_CHILDREN)

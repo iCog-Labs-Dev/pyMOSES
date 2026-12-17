@@ -10,7 +10,7 @@ py-spy
 The command is::
 
     py-spy record --rate 50 --subprocesses --format speedscope -o RUN.speedscope.json -- \\
-        /bin/sh -c WRAP sh OUT ERR RC TIMES <the normal command>
+        /bin/sh -c WRAP sh OUT ERR RC TIMES PIDS <the normal command>
 
 * py-spy starts the run as its child, so it can read the memory of the run also when the
   kernel lets a process trace only its own descendants (`ptrace_scope` 1).
@@ -26,6 +26,11 @@ The command is::
   on 0.4.4), so the limit of the run (8,192 MB) does not stop it.
 * The wall cap: at the cap the runner kills the shell and the Python process (SIGKILL), then
   gives py-spy up to `PYSPY_GRACE_S` to write its file, then kills py-spy too.
+* When py-spy dies (amendment R1, I2): the wrapper starts the run in the background, writes
+  the PIDs of the shell and of the run to PIDS and waits for the run. After py-spy ends, on
+  every path, the runner kills the run and then the shell by these PIDs when they are still
+  alive (`stop_orphans`). The record then has `orphans_killed`. No new session or process
+  group: stop.sh stops the process group of the orchestrator, and the run stays in it.
 * After the run the runner compresses the speedscope file with gzip.
 
 cProfile
@@ -46,15 +51,20 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 PROFILERS = ("py-spy", "cprofile")
 PYSPY_RECORD = ["record", "--rate", "50", "--subprocesses", "--format", "speedscope"]
 PYSPY_GRACE_S = 120
-# $1 stdout file, $2 stderr file, $3 exit-status file, $4 times file, then the run's argv.
-# `times` prints two lines: the shell's own CPU time, then that of its waited children (the
-# run). It runs after the exit status is saved.
-WRAP = ('o=$1 e=$2 r=$3 t=$4; shift 4; "$@" >"$o" 2>"$e"; echo "$?" >"$r"; times >"$t"')
+# $1 stdout file, $2 stderr file, $3 exit-status file, $4 times file, $5 PID file, then the
+# run's argv. The run starts in the background; the PID file gets "SHELL_PID RUN_PID"; `wait`
+# gives the run's exit status. `times` prints two lines: the shell's own CPU time, then that of
+# its waited children (the run). It runs after the exit status is saved.
+WRAP = ('o=$1 e=$2 r=$3 t=$4 p=$5; shift 5; "$@" >"$o" 2>"$e" & echo "$$ $!" >"$p"; '
+        'wait "$!"; echo "$?" >"$r"; times >"$t"')
+ORPHAN_WAIT_S = 30
+RUN_END_WAIT_S = 5  # py-spy can end a moment before the run and the shell do
 ENV_FALLBACK = "PROFILER_FALLBACK"  # set by orchestrate.py when the py-spy self-check fails
 
 
@@ -64,10 +74,10 @@ def pyspy_binary(python: str) -> str:
 
 
 def pyspy_argv(pyspy: str, out_file: Path, files: dict, child_argv: list[str]) -> list[str]:
-    """The py-spy command of a run. `files` has the keys stdout, stderr, rc and times."""
+    """The py-spy command of a run. `files` has the keys stdout, stderr, rc, times and pids."""
     return [pyspy, *PYSPY_RECORD, "-o", str(out_file), "--", "/bin/sh", "-c", WRAP, "sh",
             str(files["stdout"]), str(files["stderr"]), str(files["rc"]),
-            str(files["times"]), *child_argv]
+            str(files["times"]), str(files["pids"]), *child_argv]
 
 
 def cprofile_boot(prefix: str, tail: str, pstats_path: Path) -> str:
@@ -79,7 +89,13 @@ def cprofile_boot(prefix: str, tail: str, pstats_path: Path) -> str:
     if len(call) != 2 or not call[1].endswith(")"):
         raise ValueError(f"unexpected boot tail {tail!r}")
     imp, expr = call[0].strip().rstrip(";"), call[1][:-1]
-    return (prefix + "import cProfile as _cp; _prof = _cp.Profile(); _prof.enable()\n"
+    # amendment R1, N3: at the wall cap the runner sends SIGTERM first; the handler raises
+    # SystemExit, so the `finally` writes the stats before the SIGKILL of the grace time
+    return (prefix + "import signal as _sig\n"
+            + "def _term(*_a):\n"
+            + "    raise SystemExit(143)\n"
+            + "_sig.signal(_sig.SIGTERM, _term)\n"
+            + "import cProfile as _cp; _prof = _cp.Profile(); _prof.enable()\n"
             + "try:\n"
             + f"    {imp}\n"
             + f"    _rc = {expr}\n"
@@ -155,6 +171,49 @@ def descendants(pid: int) -> list[int]:
     return out
 
 
+def _alive_with(pid: int, mark: str) -> bool:
+    """Whether `pid` is a live process (not a zombie) whose command line holds `mark` (so a
+    PID that the kernel gave to another process again does not match)."""
+    try:
+        cmd = Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace")
+        state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+    except (OSError, IndexError):
+        return False
+    return state != "Z" and mark in cmd
+
+
+def stop_orphans(pid_file: Path, run_mark: str, shell_mark: str) -> list[int]:
+    """Amendment R1, I2: kill the run, then the wrapper shell, by the PIDs of `pid_file` when
+    they are still alive. Returns the PIDs that got SIGKILL."""
+    try:
+        pids = [int(x) for x in pid_file.read_text().split()]
+    except (OSError, ValueError):
+        return []
+    shell, run = (pids + [None, None])[:2]
+    killed = []
+
+    def kill(pid: int, mark: str) -> None:
+        if _alive_with(pid, mark):
+            try:
+                os.kill(pid, signal.SIGKILL)
+                killed.append(pid)
+            except OSError:
+                pass
+
+    if run is not None:
+        t0 = time.monotonic()
+        while _alive_with(run, run_mark) and time.monotonic() - t0 < RUN_END_WAIT_S:
+            time.sleep(0.05)
+        kill(run, run_mark)
+    if shell is not None:
+        # the shell ends by itself after the run: it writes the exit status and the times
+        t0 = time.monotonic()
+        while _alive_with(shell, shell_mark) and time.monotonic() - t0 < ORPHAN_WAIT_S:
+            time.sleep(0.05)
+        kill(shell, shell_mark)
+    return killed
+
+
 def _read(p: Path) -> str:
     try:
         return p.read_text(errors="replace")
@@ -169,7 +228,8 @@ def run_pyspy(child_argv: list[str], run_dir: Path, stem: str, *, pyspy: str, en
     `subprocess` gives it), `timed_out` and `record` (for the summary's `profiler`;
     `finish_pyspy` completes it)."""
     raw = run_dir / f"{stem}.speedscope.json"
-    files = {k: run_dir / f".profiled.{k}" for k in ("stdout", "stderr", "rc", "times")}
+    files = {k: run_dir / f".profiled.{k}" for k in ("stdout", "stderr", "rc", "times",
+                                                     "pids")}
     for f in [raw, *files.values()]:
         f.unlink(missing_ok=True)
     argv = pyspy_argv(pyspy, raw, files, child_argv)
@@ -200,6 +260,8 @@ def run_pyspy(child_argv: list[str], run_dir: Path, stem: str, *, pyspy: str, en
             except subprocess.TimeoutExpired:
                 p.kill()
                 spy_rc = p.wait()
+    # I2: py-spy has ended (normally, at the cap, or it died): no run or shell may be left
+    orphans = stop_orphans(files["pids"], str(child_argv[0]), str(files["pids"]))
     rc_text = _read(files["rc"]).strip()
     exit_code = int(rc_text) if rc_text.lstrip("-").isdigit() else None
     if exit_code is not None and exit_code > 128:
@@ -215,6 +277,8 @@ def run_pyspy(child_argv: list[str], run_dir: Path, stem: str, *, pyspy: str, en
         "file": None,
         "run_cpu_s": parse_times(_read(files["times"])),
     }
+    if orphans:
+        record["orphans_killed"] = orphans
     out, err = _read(files["stdout"]), _read(files["stderr"])
     for f in files.values():
         f.unlink(missing_ok=True)
@@ -229,6 +293,30 @@ def finish_pyspy(run_dir: Path, stem: str, record: dict) -> None:
     if gzip_file(run_dir / f"{stem}.speedscope.json", gz):
         record["file"] = gz.name
     record["version"] = tool_version(record["argv"][0])
+
+
+CPROFILE_GRACE_S = 120
+
+
+def run_cprofile(argv: list[str], *, env: dict, cwd: Path, timeout: float,
+                 preexec_fn) -> dict:
+    """Amendment R1, N3: a cProfile run. As `subprocess.run(..., timeout=...)`, but at the wall
+    cap it sends SIGTERM (the boot string's handler ends the run through the `finally` that
+    writes the stats), waits up to CPROFILE_GRACE_S, then sends SIGKILL. Returns `stdout`,
+    `stderr`, `exit_code` and `timed_out`."""
+    p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         env=env, cwd=cwd, preexec_fn=preexec_fn)
+    try:
+        out, err = p.communicate(timeout=timeout)
+        return {"stdout": out, "stderr": err, "exit_code": p.returncode, "timed_out": False}
+    except subprocess.TimeoutExpired:
+        p.send_signal(signal.SIGTERM)
+        try:
+            out, err = p.communicate(timeout=CPROFILE_GRACE_S)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            out, err = p.communicate()
+        return {"stdout": out, "stderr": err, "exit_code": p.returncode, "timed_out": True}
 
 
 def finish_cprofile(run_dir: Path, stem: str, argv: list[str]) -> dict:
