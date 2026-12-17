@@ -1,6 +1,6 @@
 # Server round 23: a fair CPU profile of BASE-TLS at 100K (phase 1bt)
 
-Status: DRAFT (design by the agent; the user chose the server plan after round 22b and approved py-spy, 2026-12-15).
+Status: approved by the user (2026-12-17). The user chose the server plan after round 22b and approved py-spy (2026-12-15). On 2026-12-17 the user chose the agent's recommended changes after the RV16 review (amendment R1, section 10), and said: "for the profiling we should stick with how things are still defined" (BASE-TLS with LT-B, not RT).
 
 ## 1. Why
 
@@ -55,7 +55,7 @@ The server is a container. ptrace can be blocked there.
 
 | Case | What the user does |
 |---|---|
-| Round 22 has not started on the server | Check out `build/round23-profile` in place of `build/round22-rt`, run `setup.sh`, then start round 22 as planned. The chain runs 22, 22b, then 23. Install the autostart with `--plan round22`; its chain then covers round 23. |
+| (Not used: rounds 22 and 22b finished on 2026-12-16 from `build/round22-rt`.) Round 22 has not started on the server | Check out `build/round23-profile` in place of `build/round22-rt`, run `setup.sh`, then start round 22 as planned. The chain runs 22, 22b, then 23. Install the autostart with `--plan round22`; its chain then covers round 23. |
 | Round 22 already runs from `build/round22-rt` | Do not pull during the run. After 22b is DONE: fetch, check out `build/round23-profile`, `git pull --ff-only`, run `setup.sh`, then `start.sh --plan round23`. |
 
 ## 6. What each run writes
@@ -95,19 +95,20 @@ Each sample goes into one bucket. Walk the stack from the leaf to the root. The 
 5. The CPU s of the eval bucket per evaluation per data row, per dataset.
 6. From PROF-CPROF: the call counts and the time per call of the top 25 functions.
 7. **Identity check:** PROF-SPY and REF-PLAIN on the same dataset and split must give the same evaluation count and the same final program string. A difference is reported; it shows non-determinism, not a py-spy effect.
-8. **Overhead check:** wall s of PROF-SPY / REF-PLAIN on the same dataset and split. We expect at most 1.10. A higher value is flagged. Runs share the machine, so this ratio has noise.
+8. **Overhead check (amended by R1):** the main check is the CPU ratio: `run_cpu_s` of PROF-SPY / `cpu_s` of REF-PLAIN on the same dataset and split. We expect at most 1.10. A higher value is flagged. The wall ratio is also given, but it is biased: REF-PLAIN runs after PROF-SPY, on a machine with less load.
 
 ### 7.3 What we do with the result (fixed now)
 
-- A bucket with a mean exclusive share of at least 30 % is a primary target for the speed fix.
-- If no bucket reaches 30 %, the two largest buckets are the targets.
+- Only the algorithm buckets can be targets: eval, tls, reduct, knobs, gomea and score (amended by R1). The harness and other buckets are reported, but they are never targets.
+- An algorithm bucket with a mean exclusive share of at least 30 % is a primary target for the speed fix.
+- If no algorithm bucket reaches 30 %, the two largest algorithm buckets are the targets.
 - If the shares per dataset or per third differ by more than 20 percentage points, the speed design must cover the worst case, not only the mean.
 - The speed fix gets its own pre-registration. Its test is equal search decisions (same programs, same evaluation counts) and lower CPU s per run.
 
 ## 8. Agent estimate (before any run)
 
 - PROF-SPY and REF-PLAIN: about 1.3-1.5 h CPU each. PROF-CPROF: about 2.5-3 h each.
-- Total about 25 CPU-h. With S0 and at least 8 runs at a time: about 4-6 h of wall time.
+- Total about 25 CPU-h. The three manifests run one after the other (PROF-SPY, then PROF-CPROF, then REF-PLAIN). With S0: about 6.5-7.5 h of wall time (amended by R1), and more with the cProfile fallback.
 - Disk: about 20-100 MB per compressed speedscope file; less than 1.5 GB in total.
 
 ## 9. What this round does not do
@@ -115,3 +116,20 @@ Each sample goes into one bucket. Walk the stack from the leaf to the root. The 
 - No change to the search code. No speed fix.
 - No NMSE comparison. The runs are not used in any verdict on quality.
 - No C++ comparison.
+
+## 10. Amendment R1 (2026-12-17, before any run)
+
+The RV16 review of the build gave 3 Important findings and 5 Nits. The user chose the agent's recommendation. Changes:
+
+| Finding | Change |
+|---|---|
+| I1 | The profile files (`*.speedscope.json.gz`, `*.pstats.gz`, `py-spy.log`) go into the final bundle, so the buckets can be checked locally. |
+| I2 | If py-spy dies, the runner stops the orphan run by PID. |
+| I3 | The CPU ratio is the main overhead check (7.2, item 8). |
+| N1 | The standard stage-1 report of `phase_run.sh` is not used in round 23. It has `median_train_test_gap`; nobody reads it. |
+| N2 | Only algorithm buckets can be targets (7.3). |
+| N3 | At the wall cap, a cProfile run gets SIGTERM and a grace time before SIGKILL, so that it writes its pstats file. |
+| N4 | The wall estimate is 6.5-7.5 h (section 8). |
+| N5 | With call cycles, the cProfile bucket split is an approximation. It affects only PROF-CPROF and the fallback. |
+
+Start: rounds 22 and 22b finished on 2026-12-16 from `build/round22-rt`, so round 23 does not start through the chain. The user starts it by hand (`start.sh --plan round23`). The guard `plan-done:round22b` is true on the server.
