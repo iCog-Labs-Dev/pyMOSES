@@ -80,6 +80,11 @@ missing or unreadable, phase_run.sh gets PROFILER_FALLBACK=cprofile, and moses_s
 the arms with `"profiler": "py-spy"` with cProfile. A PROFILER_FALLBACK in the environment never
 reaches phase_run.sh. The requirement `"disk-free:PATH=GB,..."` (server round 23) needs at least
 GB GiB free on the volume of each PATH (`results` is ../gomea-results).
+Server round 23, amendment R2 (the server /tmp is 1 GB): a check step's `"pytest":
+{"tmp_in_state": true}` puts the temporary files of S0 in {state}/pytest-tmp on the results
+volume: pytest gets `--basetemp={state}/pytest-tmp/base`, and pytest and the py-spy self-check
+get TMPDIR={state}/pytest-tmp/tmp. The folder is made new before S0 and deleted after S0 on
+every path; it is never in a bundle. Without the key the commands and the env do not change.
 A plan's optional top-level `requires` (server round 21, review F2 and F3; for example
 `["plan-done:round20c"]`: that plan's DONE file must exist) is checked before the locks, the
 state and the first step: when one is not met, the orchestrator prints the reason, runs no
@@ -133,6 +138,7 @@ RUN_FILES = {"summary.json", "manifest.json", "events.jsonl", "environment.json"
 # (they are large; the hourly bundles stay small). A run folder of another plan has none.
 FINAL_RUN_SUFFIXES = (".speedscope.json.gz", ".pstats.gz")
 FINAL_RUN_FILES = {"py-spy.log"}
+PYTEST_TMP = "pytest-tmp"  # server round 23, amendment R2: never in a bundle
 # What one plan's environment must not give to the next plan of a chain.
 CHAIN_ENV_DROP = ("RETRY_FAILED", "REPRO_ONLY", "PLAN", "ORCH_CHAINED", "ORCH_NO_CHAIN",
                   "PROFILER_FALLBACK")
@@ -826,11 +832,40 @@ class Round:
         w = self.workers(sid)
         procs = {}
         pcfg = step.get("pytest", {})
+        ptmp = self.sd / PYTEST_TMP if pcfg.get("tmp_in_state") else None
+        try:
+            self._start_checks(step, st, pcfg, ptmp, procs, flags, w)
+            self._wait_checks(step, st, procs)
+        finally:
+            if ptmp is not None:  # server round 23, amendment R2: on every path
+                shutil.rmtree(ptmp, ignore_errors=True)
+                self.log(f"S0: removed {ptmp}")
+        self._finish_check(step, st, flags)
+
+    def pytest_command(self, pcfg: dict, ptmp: Path | None) -> tuple[list[str], dict | None]:
+        """The S0 pytest argv and env. With "tmp_in_state" (server round 23, amendment R2: the
+        server's /tmp is 1 GB) the temporary files of pytest go to {state}/pytest-tmp on the
+        results volume: --basetemp for tmp_path, TMPDIR for tempfile. Without it the argv is
+        that of the earlier rounds and the env is the orchestrator's own (None)."""
+        argv = [str(PY), "-m", "pytest", "-p", "no:cacheprovider",
+                f"--junitxml={self.sd / 'pytest.xml'}", *pcfg.get("args", [])]
+        if ptmp is None:
+            return argv, None
+        argv.append(f"--basetemp={ptmp / 'base'}")
+        return argv, {**os.environ, "TMPDIR": str(ptmp / "tmp")}
+
+    def _start_checks(self, step, st, pcfg, ptmp, procs, flags, w) -> None:
+        tmp_env = None
+        if ptmp is not None:
+            shutil.rmtree(ptmp, ignore_errors=True)  # a stopped S0 can leave it
+            (ptmp / "tmp").mkdir(parents=True)
+            tmp_env = {**os.environ, "TMPDIR": str(ptmp / "tmp")}
+            self.log(f"S0: temporary files of pytest and the py-spy self-check in {ptmp}")
         if "pytest" not in st and not pcfg.get("skip"):
-            argv = [str(PY), "-m", "pytest", "-p", "no:cacheprovider",
-                    f"--junitxml={self.sd / 'pytest.xml'}", *pcfg.get("args", [])]
+            argv, env = self.pytest_command(pcfg, ptmp)
             logf = (self.sd / "pytest.log").open("w")
-            procs["pytest"] = (subprocess.Popen(argv, cwd=REPO, stdout=logf, stderr=subprocess.STDOUT),
+            procs["pytest"] = (subprocess.Popen(argv, cwd=REPO, stdout=logf, stderr=subprocess.STDOUT,
+                                                env=env),
                                logf, time.time(), argv)
             self.log(f"S0: pytest started: {' '.join(argv[1:])}")
         elif pcfg.get("skip"):
@@ -855,16 +890,20 @@ class Round:
                     str(self.sd / "pyspy-selfcheck.json"), "--mem-limit-mb",
                     str(int(scfg.get("mem_limit_mb", 8192)))]
             logf = (self.sd / "pyspy-selfcheck.log").open("w")
-            procs["pyspy"] = (subprocess.Popen(argv, cwd=REPO, stdout=logf, stderr=subprocess.STDOUT),
+            procs["pyspy"] = (subprocess.Popen(argv, cwd=REPO, stdout=logf, stderr=subprocess.STDOUT,
+                                               env=tmp_env),  # its TemporaryDirectory (R2)
                               logf, time.time(), argv)
             self.log("S0: py-spy self-check started")
-        self.current = {"step": sid, "running": list(procs)}
+
+    def _wait_checks(self, step, st, procs) -> None:
+        self.current = {"step": step["id"], "running": list(procs)}
         for name, (p, logf, t0, argv) in procs.items():
             rc = p.wait()
             logf.close()
             dur = round(time.time() - t0)
             if name == "pytest":
-                st["pytest"] = res = {"rc": rc, "duration_s": dur, "args": argv[6:],
+                st["pytest"] = res = {"rc": rc, "duration_s": dur,
+                                      "args": list(step.get("pytest", {}).get("args", [])),
                                       **self.pytest_counts(self.sd / "pytest.log"),
                                       **self.junit_counts(self.sd / "pytest.xml")}
                 res["ok"] = rc == 0
@@ -897,6 +936,9 @@ class Round:
                 self.event("repro", rc=rc, duration_s=dur, report=rep)
                 self.log(f"S0: reproducibility check rc={rc}: {st['repro']['match']}")
             self.save_state()
+
+    def _finish_check(self, step, st, flags) -> None:
+        pcfg, rcfg, scfg = step.get("pytest", {}), step.get("repro", {}), step.get("pyspy")
         pt, rp = st.get("pytest", {}), st.get("repro", {})
         if not pt.get("skipped") and not pt.get("ok"):
             flags.append(f"pytest failed ({pt.get('failed')} failed, {pt.get('errors')} errors)")
@@ -1235,6 +1277,8 @@ def make_bundle(r: Round, final: bool = False) -> Path:
 
     with tarfile.open(tmp, "w:gz", compresslevel=6) as tf:
         for dirpath, dirnames, files in os.walk(r.sd):
+            if Path(dirpath) == r.sd and PYTEST_TMP in dirnames:
+                dirnames.remove(PYTEST_TMP)  # the S0 pytest temporary files (amendment R2)
             for f in files:
                 if f.startswith(("bundle-", ".bundle-")) or f.endswith(".tmp") or f in BUNDLE_SKIP:
                     continue

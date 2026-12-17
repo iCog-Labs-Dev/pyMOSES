@@ -129,12 +129,15 @@ def test_the_plan_is_s0_the_phase_and_the_report():
     assert PLAN["name"] == "server-round23-2026-12" and PLAN["state_dir"] == "server-run23"
     assert PLAN["requires"] == ["plan-done:round22b"] and "then" not in PLAN
     s0, ph, r = PLAN["steps"]
-    assert s0 == {"id": "S0", "type": "check", "pytest": {}, "repro": {},
+    assert s0 == {"id": "S0", "type": "check", "pytest": {"tmp_in_state": True}, "repro": {},
                   "pyspy": {"mem_limit_mb": 8192}}
     assert (ph["id"], ph["type"], ph["phase"]) == ("phase1bt", "phase", "phase1bt")
     assert ph["requires"] == ["datasets:Air,Con,EnC,EnH,Tow,Yac:81-81",
                               "datasets:Air,Con,EnC,EnH,Tow,Yac:86-86",
-                              "disk-free:/tmp=5,results=20"]
+                              "disk-free:results=20"]  # amendment R2: no /tmp minimum
+    assert "5 GB free in /tmp" not in PLAN["description"]
+    assert "{state}/pytest-tmp" in PLAN["description"]
+    assert "approved, amendments R1 and R2" in PLAN["description"]
     assert ph["per_run_mb"] == 8192 and "manifest_per_run_mb" not in ph
     assert all(load(f)["mem_limit_mb"] == ph["per_run_mb"] for f in stage1(Q))
     assert ph["profiler_from"] == "{state}/profiler.json" and "config_dir" not in ph
@@ -185,6 +188,117 @@ def test_the_disk_requirement():
     why = f("disk-free:/tmp=1e9")
     assert why.startswith("not enough free disk: /tmp has ") and "want >= 1e+09 GB" in why
     assert f("disk-free:/tmp=x").startswith("bad requirement")
+
+
+# ---- amendment R2: the S0 pytest temporary files on the results volume
+
+
+def _round(tmp_path, monkeypatch, s0):
+    import orchestrate
+
+    monkeypatch.setattr(orchestrate, "RES", tmp_path / "res")
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"name": "r2", "state_dir": "server-run23", "steps": [s0]}))
+    return orchestrate, orchestrate.Round(plan)
+
+
+def test_without_the_key_the_pytest_command_does_not_change(tmp_path, monkeypatch):
+    orch, r = _round(tmp_path, monkeypatch, {"id": "S0", "type": "check"})
+    argv, env = r.pytest_command({"args": ["tests/server"]}, None)
+    assert argv == [str(orch.PY), "-m", "pytest", "-p", "no:cacheprovider",
+                    f"--junitxml={r.sd / 'pytest.xml'}", "tests/server"]
+    assert env is None  # Popen gets env=None: the orchestrator's own environment
+    src = (SERVER / "orchestrate.py").read_text()
+    assert 'ptmp = self.sd / PYTEST_TMP if pcfg.get("tmp_in_state") else None' in src
+
+
+def test_with_the_key_pytest_uses_the_state_folder(tmp_path, monkeypatch):
+    orch, r = _round(tmp_path, monkeypatch, {"id": "S0", "type": "check"})
+    ptmp = r.sd / "pytest-tmp"
+    argv, env = r.pytest_command({}, ptmp)
+    assert argv[-1] == f"--basetemp={ptmp / 'base'}" and argv[:-1] == r.pytest_command({}, None)[0]
+    assert env["TMPDIR"] == str(ptmp / "tmp")
+    assert {k: v for k, v in env.items() if k != "TMPDIR"} == \
+        {k: v for k, v in os.environ.items() if k != "TMPDIR"}
+
+
+FAKE_PYTEST = """#!/bin/sh
+# a fake "python -m pytest": record the argv, TMPDIR and the folders, write a temporary file;
+# as the fake self-check ("python tools/server/pyspy_selfcheck.py"), record its TMPDIR only
+if [ "$1" != "-m" ]; then echo "${TMPDIR:-unset}" > "$TRACE/selfcheck_tmpdir"; exit 1; fi
+echo "$@" > "$TRACE/argv"
+echo "${TMPDIR:-unset}" > "$TRACE/tmpdir"
+[ -d "$TMPDIR" ] && echo yes > "$TRACE/tmpdir_exists"
+echo x > "$TMPDIR/a-temporary-file"
+echo "1 passed in 0.01s"
+exit $RC
+"""
+
+
+@pytest.mark.parametrize("rc", [0, 1])
+def test_s0_makes_the_folder_and_deletes_it_after(tmp_path, monkeypatch, rc):
+    orch, r = _round(tmp_path, monkeypatch, {})
+    fake = tmp_path / "fake-python"
+    fake.write_text(FAKE_PYTEST)
+    fake.chmod(0o755)
+    trace = tmp_path / "trace"
+    trace.mkdir()
+    monkeypatch.setattr(orch, "PY", fake)
+    monkeypatch.setenv("TRACE", str(trace))
+    monkeypatch.setenv("RC", str(rc))
+    ptmp = r.sd / "pytest-tmp"
+    (ptmp / "base" / "old").mkdir(parents=True)  # left by a stopped S0
+    step = {"id": "S0", "type": "check", "pytest": {"tmp_in_state": True},
+            "repro": {"skip": True}, "pyspy": {"mem_limit_mb": 2048}}
+    st = r.step_state("S0")
+    r.do_check(step, st)
+    assert (trace / "tmpdir").read_text().strip() == str(ptmp / "tmp")
+    assert (trace / "selfcheck_tmpdir").read_text().strip() == str(ptmp / "tmp")
+    assert (trace / "tmpdir_exists").read_text().strip() == "yes"
+    assert (trace / "argv").read_text().split()[-1] == f"--basetemp={ptmp / 'base'}"
+    assert not ptmp.exists()  # deleted after S0, also when pytest failed
+    assert st["status"] == "done" and st["pytest"]["ok"] is (rc == 0)
+    assert st["pytest"]["args"] == []
+    assert f"S0: removed {ptmp}" in (r.sd / "run.log").read_text()
+
+
+def test_s0_deletes_the_folder_when_the_wait_fails(tmp_path, monkeypatch):
+    orch, r = _round(tmp_path, monkeypatch, {})
+    seen = {}
+
+    def boom(self, step, st, procs):
+        seen["existed"] = (self.sd / "pytest-tmp" / "tmp").is_dir()
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(orch.Round, "_wait_checks", boom)
+    step = {"id": "S0", "type": "check", "pytest": {"tmp_in_state": True, "skip": True},
+            "repro": {"skip": True}}
+    with pytest.raises(RuntimeError):
+        r.do_check(step, r.step_state("S0"))
+    assert seen["existed"] is True and not (r.sd / "pytest-tmp").exists()
+
+
+def test_without_the_key_s0_makes_no_folder(tmp_path, monkeypatch):
+    orch, r = _round(tmp_path, monkeypatch, {})
+    step = {"id": "S0", "type": "check", "pytest": {"skip": True}, "repro": {"skip": True}}
+    st = r.step_state("S0")
+    r.do_check(step, st)
+    assert st["status"] == "done" and not (r.sd / "pytest-tmp").exists()
+    assert "pytest-tmp" not in (r.sd / "run.log").read_text()
+
+
+def test_the_pytest_folder_is_never_in_a_bundle(tmp_path, monkeypatch):
+    import tarfile
+
+    orch, r = _round(tmp_path, monkeypatch, {"id": "S0", "type": "check"})
+    (r.sd / "pytest-tmp" / "base").mkdir(parents=True)
+    (r.sd / "pytest-tmp" / "base" / "x.txt").write_text("x")
+    (r.sd / "notes.txt").write_text("n")
+    for final in (False, True):
+        with tarfile.open(orch.make_bundle(r, final=final)) as tf:
+            names = tf.getnames()
+        assert not any("pytest-tmp" in n for n in names)
+        assert "gomea-results/server-run23/notes.txt" in names
 
 
 def test_the_profile_files_go_into_the_final_bundle_only(tmp_path, monkeypatch):
