@@ -906,3 +906,13 @@ user confirms it.
   program evolution which is the target of the action domain in the future. If it can't be domain
   independent then we don't need this type of implementation." The SB competitor arms of round 20
   stay (the user's earlier request).
+* **Rounds 22 and 22b results; RT is an open decision (2026-12-17):** round 22 (phase 1br, 130 runs)
+  and round 22b (phase 1bs, 320 runs) finished on 2026-12-16 with 0 failed runs. The user: "We should
+  think about using RT and put that as a decision somewhere but for the profiling we should stick
+  with how things are still defined." RT is not adopted. BASE-TLS keeps `--gomea-fos lt-b`. The
+  decision is recorded as open in `ROADMAP.md` ("Where we are").
+* **Round 23 approved with amendment R1 (2026-12-17):** `SERVER-ROUND23-PREREGISTRATION.md` (CPU
+  profile of BASE-TLS with LT-B at 100K, server). After the RV16 build review the user chose "My
+  recommendation" (code fixes I1, I2, N3; pre-registration notes I3, N1, N2, N4; N5 stated) and
+  "Yes, push after review" (push `build/round23-profile` after a second review with no new
+  Important finding).

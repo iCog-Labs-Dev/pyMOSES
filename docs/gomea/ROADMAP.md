@@ -23,6 +23,7 @@ Use it like this:
 | PEN125 (`--gomea-accept-complexity-ratio 0.125 --gomea-deme-store accepted`) | Kept in the base (user, 2026-11-09) | 1au, 1aw |
 | Dynamic population (`--gomea-pop-size dynamic --hc-fraction-of-nn 0.05`) | The population of later experiments (user, 2026-11-09), against the 1ay rule; to test on other datasets | 1ay, 1aw, 1ax |
 | Learned linkage (LT-B) | No gain over a random tree at our scale, also with no cap | 1g, 1m, 1al, 1ay |
+| **RT in place of LT-B in BASE-TLS** (`--gomea-fos rt`, BASE-TLS-RT) | **Open decision: the user will consider RT (2026-12-17).** Round 22: test NMSE tie at 20K (1.048, Holm p 0.002, under the 10 % effect) and at 100K (1.007); CPU 0.85× at both budgets ("A better"); size 0.86× at 20K, tie at 100K. Round 22b (maj5, full loop): LT-B and RT tie (P1, P2); N = 1,024 solves fewer runs (30 and 22 of 40) than N = 16, 256 or dynamic (39-40). Until a decision, BASE-TLS keeps LT-B, and round 23 profiles BASE-TLS with LT-B | 1br, 1bs, 1bq |
 | Knob caps | Not recommended | 1ak, 1as, 1az |
 | BASE = dynamic population + LM-VAL + PEN125 | The reference of rounds 10 to 13; replaced by BASE-TLS (user, 2026-11-19) | 1bd, 1be, 1bh |
 | HC-LM (hill climbing with LM-VAL) | The accuracy baseline (user, 2026-11-11 and 2026-11-16) | 1bd, 1be |
