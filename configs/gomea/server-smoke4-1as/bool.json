@@ -2,7 +2,7 @@
   "schema_version": 1,
   "name": "server-smoke4-1as-bool",
   "phase": 1,
-  "commit": "523eaf8e38a05be9e67084f6fd7aaa31ccc41b4f",
+  "commit": "12c027a21bf3d9f08bbe676c7a077ec70e575dcb",
   "common_argv": [
     "-l",
     "WARN"
