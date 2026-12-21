@@ -2510,3 +2510,78 @@ That is all. Do not run a separate smoke test on the server. **Bring back the fi
 **Following and stopping:** `status.sh`, `stop.sh` and `start.sh` with `--plan round23`;
 `tail -f ../gomea-results/server-run23/run.log`. After a stop, `start.sh --plan round23` goes on
 from the first step that is not done; runs with a `summary.json` do not run again.
+
+## Round 24 (DRAFT: the user has not approved the run yet; started by hand)
+
+The round (`SERVER-ROUND24-PREREGISTRATION.md`) compares the column evaluator for regression
+programs (`--contin-eval columns`) with the row interpreter (`--contin-eval rows`). One phase,
+1bu (`configs/gomea/phase1bu`: BASE-TLS at 100K, the arms ROWS and COLS in one manifest, Air,
+Con, EnC, EnH, Tow and Yac, splits 81 and 86; 24 MOSES runs, 8,192 MB and 36,000 s each), then
+the report step (`tools/gomea/round24_columns_report.py`, into
+`../gomea-results/server-run24/round24-report/`). The plan is **round24**
+(`tools/server/plan24.json`). Its state is in `../gomea-results/server-run24/`. Agent estimate
+(before any run): about 37 CPU-h, about 8-11 h with S0.
+
+* **S0:** pytest and the repro check. S0 pytest keeps its temporary files in
+  `../gomea-results/server-run24/pytest-tmp/` on the results volume, because the server `/tmp`
+  is only 1 GB. The orchestrator deletes that folder after S0.
+* **The guard:** `plan24.json` has `"requires": ["plan-done:round23"]`. No plan chains to it.
+
+**One-time server steps before the round:**
+
+1. Make sure that round 23 ended:
+
+       bash tools/server/status.sh --plan round23
+
+   It must show `DONE`.
+2. Clear the old pytest folders:
+
+       rm -rf /tmp/pytest-of-jovyan
+
+3. Check the free space:
+
+       df -h ../gomea-results
+
+   The volume of `../gomea-results` must have at least 10 GB free. There is no minimum for
+   `/tmp`. If the space is not sufficient, free space first (old bundles, old pytest folders). Do
+   not delete results of earlier rounds that are not in a bundle on the local machine.
+4. Get the branch. The server is on `build/round23-profile`:
+
+       git fetch
+       git checkout build/round24-columns
+       git pull --ff-only
+
+5. Run the set-up again:
+
+       bash tools/server/setup.sh
+
+   It must end with `SETUP OK`.
+6. Check for old state:
+
+       ls -d ../gomea-results/server-run24
+
+   It must show "No such file or directory". If it exists, move it aside. Never delete it:
+
+       ts=$(date +%s); [ -e ../gomea-results/server-run24 ] && mv ../gomea-results/server-run24 ../gomea-results/server-run24.old-$ts
+
+7. Remove the autostart block of round 23:
+
+       bash tools/server/uninstall_autostart.sh
+
+8. Start the round by hand:
+
+       bash tools/server/start.sh --plan round24
+
+9. Install the autostart for round 24:
+
+       bash tools/server/install_autostart.sh --plan round24
+
+   After a pod restart it resumes round 24 when it is not `DONE`.
+
+That is all. Do not run a separate smoke test on the server. Keep the round 23 results
+(`../gomea-results/phase1bt/`) on the server: the report compares ROWS with them. Without them the
+report skips that check. **Bring back the final bundle of `server-run24/`.**
+
+**Following and stopping:** `status.sh`, `stop.sh` and `start.sh` with `--plan round24`;
+`tail -f ../gomea-results/server-run24/run.log`. After a stop, `start.sh --plan round24` goes on
+from the first step that is not done; runs with a `summary.json` do not run again.

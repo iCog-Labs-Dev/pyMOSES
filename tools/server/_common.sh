@@ -5,6 +5,7 @@
 #   and --plan round22 (server round 22: start it only after round21 is DONE; docs/gomea/SERVER-RUN.md).
 #   and --plan round22b (level B for maj5: round22 chains to it; it starts only after round22 is DONE).
 #   and --plan round23 (CPU profile of BASE-TLS at 100K: round22b chains to it; it starts only after round22b is DONE).
+#   and --plan round24 (column evaluator for regression: started by hand; it starts only after round23 is DONE).
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 RES=$REPO/../gomea-results
 PY3=$REPO/.venv/bin/python; [ -x "$PY3" ] || PY3=python3
@@ -74,6 +75,7 @@ case "$PLAN_ARG" in
     round22) PLAN=$REPO/tools/server/plan22.json ;;
     round22b) PLAN=$REPO/tools/server/plan22b.json ;;
     round23) PLAN=$REPO/tools/server/plan23.json ;;
+    round24) PLAN=$REPO/tools/server/plan24.json ;;
     *) PLAN=$(realpath "$PLAN_ARG") ;;
 esac
 [ -f "$PLAN" ] || { echo "no plan file $PLAN" >&2; exit 2; }
