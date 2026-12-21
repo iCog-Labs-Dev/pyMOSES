@@ -486,10 +486,23 @@ def test_cli_columns_gives_the_output_and_the_log_of_rows(tmp_path, monkeypatch)
     assert set(ce["causes"]) == set(FALLBACK_CAUSES)
 
 
-def test_the_run_summary_gets_the_counters_only_from_the_log():
-    src = (_REPO / "tools" / "gomea" / "moses_sr_runner.py").read_text()
-    assert 'ce = contin_eval_summary(run_dir / "events.jsonl")' in src
-    assert 'summary["contin_eval"] = ce' in src
+def test_the_run_summary_has_the_counters_of_the_log(tmp_path, monkeypatch):
+    """`_run_one` with the fake pyMoses of test_round23_profiler.py and a log made here."""
+    runner = _sr_runner()
+    sys.path.insert(0, str(_REPO / "tests" / "gomea"))
+    from test_round23_profiler import job
+
+    monkeypatch.setenv("FAKE_S", "0.1")
+    ce = {"inputs_continuous": True, "calls": 9, "columns": 8, "fallback": 1, "causes": {"log": 1}}
+    got = {}
+    for name, events in (("rows", []), ("columns", [{"type": "contin_eval", **ce}])):
+        j = job(tmp_path / name, with_pyspy=False)
+        Path(j["run_dir"]).mkdir(parents=True)
+        (Path(j["run_dir"]) / "events.jsonl").write_text("".join(map(json.dumps, events)))
+        got[name] = runner._run_one(j)
+        assert got[name]["status"] == "ok"
+    assert "contin_eval" not in got["rows"] and got["columns"]["contin_eval"] == ce
+    assert {*got["columns"]} - {*got["rows"]} == {"contin_eval"}
 
 
 def test_cli_refuses_another_value():
