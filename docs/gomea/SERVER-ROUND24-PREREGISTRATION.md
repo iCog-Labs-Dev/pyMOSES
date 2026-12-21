@@ -42,7 +42,7 @@ The option applies to the three paths of `contin_bscore`: the plain score, `_sca
 
 ### Not in this round
 
-- No cache of columns. In the prototype, the uncached column evaluation removes 94-95 % of the evaluation time. A cache can remove only the last 5-6 %, and it uses memory.
+- No cache of columns. In the prototype, the uncached column evaluation removes 93-95 % of the evaluation time. A cache can remove only the last 5-7 %, and it uses memory.
 - No change to the least squares (`fit_terms`), the reduct rules, or the search.
 - No NumPy. The package has no runtime dependency.
 
@@ -107,6 +107,6 @@ Pooled ratio: about 0.60. Time: about 37 CPU-h. With 7 workers and S0, about 8-1
 
 ## 9. Use in MeTTa later
 
-- **It translates:** the method (evaluate each node on the full column, walk the tree one time). It depends on no Python feature. metta-moses already does it for Boolean programs (`scoring/fitness.metta`: `rewriteTree`, `evalSubtree`, `zipWithN`). A continuous version needs the operators of section 3 and the same rules for zero and for errors.
+- **It translates:** the method (evaluate each node on the full column, walk the tree one time). It depends on no Python feature. metta-moses already does it for Boolean programs (`scoring/fitness.metta` at `e86219ca`: `rewriteTree`, `evalSubtree`, `zipWithN`). A continuous version needs the operators of section 3 and the same rules for zero and for errors.
 - **It does not translate:** the ratio of 15-21x. That ratio is the cost of the Python tree walk for each row. In PeTTa, `zipWithN` still reduces one clause for each row. We have no speed measurement of the MeTTa scorer.
 - **Different choice:** the MeTTa scorer also caches each sub-term (`lib_memo`). Here the cache is not necessary, because the column operation is cheap.
