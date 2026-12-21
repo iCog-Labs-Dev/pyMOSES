@@ -67,7 +67,7 @@ def test_the_manifest_is_maj5_320_runs_fresh_seeds():
 
 
 def test_the_commit_is_the_commit_of_the_other_boolean_manifests():
-    """No pymoses change since 523eaf8, so the 1bs manifest names the same code commit."""
+    """The 1bs manifest names the newest code commit, as the other Boolean manifests."""
     pinned = {load(f)["commit"] for f in (CONFIGS / "phase1bg" / "bool.json",
                                           CONFIGS / "phase1ay" / "bool.json")}
     assert pinned == {M["commit"]}

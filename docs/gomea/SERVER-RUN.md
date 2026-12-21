@@ -2582,6 +2582,11 @@ That is all. Do not run a separate smoke test on the server. Keep the round 23 r
 (`../gomea-results/phase1bt/`) on the server: the report compares ROWS with them. Without them the
 report skips that check. **Bring back the final bundle of `server-run24/`.**
 
+**S0 and the Boolean manifests:** this round changes `pymoses` (`--contin-eval`), so the 15
+Boolean manifests (rounds 4, 6 and 12, and 1bs) name the new code commit `12c027a`. If
+`pymoses`, `benchmarks` or `pyproject.toml` change again before the push, set their `commit` to
+the new code commit.
+
 **Following and stopping:** `status.sh`, `stop.sh` and `start.sh` with `--plan round24`;
 `tail -f ../gomea-results/server-run24/run.log`. After a stop, `start.sh --plan round24` goes on
 from the first step that is not done; runs with a `summary.json` do not run again.
