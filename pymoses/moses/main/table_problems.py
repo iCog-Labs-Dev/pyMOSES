@@ -218,6 +218,7 @@ from pymoses.moses.scoring.bscores import (
     discretize_contin_bscore,
     interesting_predicate_bscore,
 )
+from pymoses.moses.scoring.contin_columns import CONTIN_EVAL_COLUMNS, CONTIN_EVAL_ROWS
 from pymoses.moses.scoring.discriminating_bscore import (
     bep_bscore,
     f_one_bscore,
@@ -747,6 +748,16 @@ class table_problem_base(problem_base):
                 bscore.set_linear_scaling_terms(True)
             else:
                 bscore.set_linear_scaling(True)
+        # NOT A PORT (pyMoses extension, `--contin-eval columns`, server round 24): evaluate
+        # programs by columns. Set on the one scorer that every optimizer shares.
+        if getattr(pms, "contin_eval", CONTIN_EVAL_ROWS) == CONTIN_EVAL_COLUMNS:
+            if self.output_type != type_node.contin_type or not isinstance(bscore, contin_bscore):
+                raise ValueError(
+                    "--contin-eval columns applies to regression only (a contin output "
+                    "scored by contin_bscore); this problem has output type "
+                    f"{self.output_type.name} and scorer {type(bscore).__name__}"
+                )
+            bscore.set_contin_eval_columns(True)
         # NOT A PORT (pyMoses extension, `--exemplar-selection lexicase`, server round
         # 13): epsilon-lexicase reads the per-row errors of `contin_bscore`.
         sel = getattr(pms.meta_params, "exemplar_selection", "boltzmann")

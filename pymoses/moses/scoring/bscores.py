@@ -115,6 +115,7 @@ from pymoses.moses.moses.types import (
     very_best_score,
     very_worst_score,
 )
+from pymoses.moses.scoring.contin_columns import ColumnEvaluator
 from pymoses.moses.scoring.least_squares import FALLBACK_CONSTANT, TermFit, fit_terms
 from pymoses.moses.scoring.scoring_base import (
     _copy_ctable,
@@ -477,6 +478,9 @@ class contin_bscore(bscore_base):
         # per-term least-squares weights. Off by default. See `set_linear_scaling_terms`.
         self._linear_scaling_terms = False
         self._terms_stats: dict[str, int] | None = None
+        # NOT A PORT (pyMoses extension, `--contin-eval columns`, server round 24): evaluate
+        # programs by columns. Off by default (`None`). See `set_contin_eval_columns`.
+        self._column_eval: ColumnEvaluator | None = None
 
     def init(self, eft: contin_bscore.err_function_type = err_function_type.squared_error) -> None:
         """C++: moses/moses/scoring/bscores.h:186 contin_bscore::init
@@ -534,17 +538,47 @@ class contin_bscore(bscore_base):
         or silently dropping `cti`'s tail.
         """
         iv = interpreter_visitor(tr)
+        column_eval = self._column_eval
+        if column_eval is not None:
+            column_eval.start_call()
         if getattr(self, "_linear_scaling", False):
             return self._scaled_bscore(tr, iv)
         if getattr(self, "_linear_scaling_terms", False):
             return self._terms_bscore(tr, iv)
         bs: behavioral_score = []
+        preds = self._column_predictions(tr)
+        if preds is not None:  # NOT A PORT: `--contin-eval columns`, the same loop
+            for res, target_v in zip(preds, self._target, strict=True):
+                bs.append(-self._err_func(res, get_contin(target_v)))
+            log_candidate_bscore(tr, bs)
+            return bs
         for row, target_v in zip(self._cti, self._target, strict=True):
             tar = get_contin(target_v)
             res = get_contin(iv(list(row)))
             bs.append(-self._err_func(res, tar))
         log_candidate_bscore(tr, bs)  # C++: bscores.cc:158
         return bs
+
+    def set_contin_eval_columns(self, on: bool = True) -> None:
+        """NOT A PORT (pyMoses extension, `--contin-eval columns`, server round 24; no C++
+        counterpart).
+
+        With it on, `__call__` (with or without linear scaling) evaluates a program one node
+        at a time on all rows (`contin_columns`), not one row at a time. The score does not
+        change: the values are bit-identical, and each unusual case uses the row interpreter
+        again, so its result or its error is that of `--contin-eval rows`. It has an effect
+        only when all inputs are continuous. The input columns are made here, one time.
+        `_column_eval.report()` gives the counters.
+        """
+        self._column_eval = ColumnEvaluator(self._cti) if on else None
+
+    def _column_predictions(self, tr: combo_tree) -> list[float] | None:
+        """NOT A PORT (`--contin-eval columns`): the output of `tr` on each row, or `None`:
+        use the row interpreter (the option is off, or an unusual case). Do not change the
+        list: it can be an input column."""
+        column_eval = self._column_eval
+        cols = column_eval.columns([tr.begin()]) if column_eval is not None else None
+        return cols[0] if cols is not None else None
 
     def set_linear_scaling(self, on: bool = True) -> None:
         """NOT A PORT (pyMoses extension, `--linear-scaling 1`; no C++
@@ -573,7 +607,9 @@ class contin_bscore(bscore_base):
             targets = self._target_values = [get_contin(v) for v in self._target]
         if len(self._cti) != len(targets):
             raise ValueError("contin_bscore: input and target row counts differ")
-        preds = [get_contin(iv(list(row))) for row in self._cti]
+        preds = self._column_predictions(tr)
+        if preds is None:
+            preds = [get_contin(iv(list(row))) for row in self._cti]
         a, b = linear_scaling(targets, preds)
         bs: behavioral_score = [
             -self._err_func(a + b * res, tar) for res, tar in zip(preds, targets, strict=True)
@@ -616,6 +652,8 @@ class contin_bscore(bscore_base):
         `--linear-scaling terms` scores it. `fit` is `None` for one term; for a fallback,
         `fit.weights` is `None` and `fit.reason` gives the cause (`least_squares`, or
         `FALLBACK_ERROR` when a term cannot be evaluated)."""
+        if self._column_eval is not None:
+            self._column_eval.start_call()  # it counts as a call of the scorer
         return self._term_fit(tr, interpreter_visitor(tr))
 
     def _term_fit(self, tr: combo_tree, iv: interpreter_visitor) -> tuple[int, TermFit | None]:
@@ -624,6 +662,16 @@ class contin_bscore(bscore_base):
             targets = self._target_values = [get_contin(v) for v in self._target]
         if len(self._cti) != len(targets):
             raise ValueError("contin_bscore: input and target row counts differ")
+        column_eval = self._column_eval
+        if column_eval is not None:
+            # `--contin-eval columns`: the rule of `fit_program_terms`, with the term columns
+            # of `contin_columns`. That function handles the cases that evaluate no term (one
+            # term, a numeric leaf) and the fallback to the row interpreter.
+            nodes = top_level_terms(tr)
+            if len(nodes) > 1 and not any(is_contin(n.data) for n in nodes):
+                cols = column_eval.columns(nodes)
+                if cols is not None:
+                    return len(nodes), fit_terms(targets, cols)
         # Server round 13: the rule moved to `fit_program_terms` (unchanged), so that LM
         # (`const_opt.RegressionRows`) fits the terms by the same code.
         return fit_program_terms(tr, self._cti, targets, iv)

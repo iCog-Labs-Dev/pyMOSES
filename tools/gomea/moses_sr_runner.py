@@ -129,7 +129,9 @@ side file: MOSES's output is the same with or without it. A pyMoses `-a hc` arm 
 give `const_opt` (LM calls, guard rejections) and the deme columns of `phase_report.py`;
 `-a hc` without `--const-opt` gets no log, as before. With `--exemplar-selection lexicase`
 (server round 13) the log ends with one "lexicase" event, which the summary copies as
-`lexicase` (`lexicase_summary`).
+`lexicase` (`lexicase_summary`). With `--contin-eval columns` (server round 24) the log ends
+with one "contin_eval" event, which the summary copies as `contin_eval`
+(`contin_eval_summary`).
 
 **Server round 19 (`SERVER-ROUND19-PREREGISTRATION.md`; a new field only).** `const_opt_moves`
 (`moves_summary`): when the GOMEA log has "end" events with a `const_opt_moves` record (the
@@ -874,6 +876,9 @@ def _run_one(job: dict) -> dict:
     lex = lexicase_summary(run_dir / "events.jsonl")
     if lex is not None:
         summary["lexicase"] = lex  # server round 13 (absent without the option)
+    ce = contin_eval_summary(run_dir / "events.jsonl")
+    if ce is not None:
+        summary["contin_eval"] = ce  # server round 24 (absent without the option)
     rv = rv_summary(run_dir / "events.jsonl", summary["n_evals"])
     if rv is not None:
         summary["rv"] = rv  # server round 16 (absent without the RV option)
@@ -1307,6 +1312,18 @@ def lexicase_summary(events: Path) -> dict | None:
         except ValueError:
             continue
         if ev.get("type") == "lexicase":
+            out = {k: v for k, v in ev.items() if k != "type"}
+    return out
+
+
+def contin_eval_summary(events: Path) -> dict | None:
+    """Server round 24 (`--contin-eval columns`): the run's "contin_eval" event of the GOMEA
+    log (`inputs_continuous`, `calls`, `columns`, `fallback` and `causes`: the scorer calls by
+    the way that evaluated them, `contin_columns.ColumnEvaluator.report`; pyMoses writes it
+    once, at the end of the run), or `None` when the log has none (the option is off)."""
+    out = None
+    for ev in _read_events(events):
+        if ev.get("type") == "contin_eval":
             out = {k: v for k, v in ev.items() if k != "type"}
     return out
 

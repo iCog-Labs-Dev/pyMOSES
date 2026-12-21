@@ -789,6 +789,14 @@ def metapop_moses_results_b(
         from pymoses.gomea.telemetry import TelemetrySink
 
         TelemetrySink(gomea_params.telemetry_path).emit("lexicase", **lexicase.report())
+    # NOT A PORT (pyMoses extension, `--contin-eval columns`, server round 24): the counters
+    # of the column evaluation, one "contin_eval" event at the end of the GOMEA log (absent
+    # when the option is off, or without a GOMEA log).
+    column_eval = getattr(sc.get_bscorer(), "_column_eval", None)
+    if column_eval is not None and gomea_params is not None:
+        from pymoses.gomea.telemetry import TelemetrySink
+
+        TelemetrySink(gomea_params.telemetry_path).emit("contin_eval", **column_eval.report())
     printer(metapop, dex, stats)
 
 
