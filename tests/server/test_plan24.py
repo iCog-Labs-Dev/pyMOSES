@@ -121,7 +121,8 @@ def test_the_plan_is_s0_the_phase_and_the_report():
                           "--results", "{results}", "--out", "{state}/round24-report"],
                  "record": "{state}/round24-report/verdict.json"}
     d = PLAN["description"]
-    assert d.startswith("DRAFT: ") and "24 MOSES runs" in d and "about 37 CPU-h" in d
+    assert d.startswith("SERVER-ROUND24-PREREGISTRATION.md (approved)") and "24 MOSES runs" in d
+    assert "about 40 CPU-h" in d
     assert "{state}/pytest-tmp" in d and "it never reads NMSE" in d
 
 

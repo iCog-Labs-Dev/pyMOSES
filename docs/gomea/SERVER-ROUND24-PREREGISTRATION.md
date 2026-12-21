@@ -1,6 +1,6 @@
 # Server round 24: column evaluation of regression programs (phase 1bu)
 
-Status: DRAFT (2026-12-21). The user chose the work: "let's work only on the evaluation fix" (2026-12-21). The server run is not approved yet.
+Status: approved by the user (2026-12-21), with the corrections F1 to F4 of the RV16 review, before any run. The user chose the work: "let's work only on the evaluation fix" (2026-12-21).
 
 ## 1. Why
 
@@ -33,6 +33,7 @@ With `columns`, `contin_bscore` evaluates a program one node at a time. Each nod
 | `/` | a row with x = 0.0 keeps x; else x / y; division by zero or a result that is not finite: fallback |
 | `log`, `exp`, `sin` | the `math` function; an exception, or a result for which the interpreter raises: fallback |
 | `+` or `*` with no child, `rand`, Boolean operators, conditions, all other vertices | fallback |
+| a program deeper than 100 levels | fallback. Without this rule, only the row interpreter would give a recursion error. The deepest final program of round 23 has 10 levels |
 
 **Fallback:** the program is evaluated again with the row interpreter of today. Thus each unusual case gives the result, or the error, of today. The fallback is safe: a column evaluates each child on each row, so it meets each error that the row interpreter meets. It can meet more errors (in a row where the interpreter stops early). Then the fallback gives the correct result.
 
@@ -61,6 +62,19 @@ A prototype evaluated the 12 final programs of round 23 on the local split 1 (sa
 
 Limits: these are final programs, not all the candidates of a search. They contain only `+`, `*` and `/`.
 
+The table shows the evaluation only. The complete scoring of a program (`--linear-scaling terms`) also has the least squares, which does not change. The same 12 programs, with the built option (local split 1, best of 3):
+
+| Dataset | Complete scoring, ratio |
+|---|---|
+| Air | 5.3-5.7x |
+| Con | 3.4-3.7x |
+| EnC | 3.1-3.8x |
+| EnH | 3.8-4.5x |
+| Tow | 2.7-2.9x |
+| Yac | 8.8-12x |
+
+The estimates of section 7 already include the least squares.
+
 ## 5. Arms
 
 Both arms use the BASE-TLS-100K arm of `configs/gomea/phase1bk/sr-100K.json` without a change: argv, 100,000 evaluations, 8,192 MB, 36,000 s, `anytime`, `clip_test_nmse`, `plain_nmse`. Only the option is new.
@@ -77,7 +91,7 @@ Both arms use the BASE-TLS-100K arm of `configs/gomea/phase1bk/sr-100K.json` wit
 
 1. **Identity (primary).** For each of the 12 pairs, COLS and ROWS must have the same evaluation count, final program string, and list of `best_improved` events (without the time fields and paths). One difference is a failure: the option stays off and we find the cause.
 2. **CPU (primary).** The ratio COLS / ROWS of `cpu_s` for each pair. The pooled value is the geometric mean over the 12 pairs. No hypothesis test: the check is descriptive with a fixed limit.
-3. **Adoption proposal.** If all 12 pairs are identical, the pooled ratio is at most 0.80, and no dataset has a mean ratio above 1.00, the agent proposes `columns` as the default for regression. The user decides.
+3. **Adoption proposal.** If all 12 pairs are identical, the pooled ratio is at most 0.80, and no dataset has a mean ratio above 1.00 (the arithmetic mean of the ratios of its two splits), the agent proposes `columns` as the default for regression. The user decides.
 4. **Secondary.** The CPU ratio per dataset; the number of scorer calls with columns and with fallback, and the cause of each fallback; peak memory of both arms.
 5. **Free check.** ROWS against the runs of round 23 on the same dataset and split: the same evaluation count and final program.
 
@@ -96,7 +110,7 @@ The CPU ratio from the round 23 shares and the prototype ratio:
 | Tow | 2.5x | 2.3x | 0.43 |
 | Yac | 1.3x | 1.3x | 0.78 |
 
-Pooled ratio: about 0.60. Time: about 37 CPU-h. With 7 workers and S0, about 8-11 h of wall time.
+Pooled ratio: about 0.60. Time: about 40 CPU-h (the CPU times of round 23). With 7 workers the phase takes about 9 h; S0 took 1.6 h in round 23. Total: about 10-11 h of wall time.
 
 ## 8. Plan
 

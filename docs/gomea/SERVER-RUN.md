@@ -2511,7 +2511,7 @@ That is all. Do not run a separate smoke test on the server. **Bring back the fi
 `tail -f ../gomea-results/server-run23/run.log`. After a stop, `start.sh --plan round23` goes on
 from the first step that is not done; runs with a `summary.json` do not run again.
 
-## Round 24 (DRAFT: the user has not approved the run yet; started by hand)
+## Round 24 (approved by the user; started by hand)
 
 The round (`SERVER-ROUND24-PREREGISTRATION.md`) compares the column evaluator for regression
 programs (`--contin-eval columns`) with the row interpreter (`--contin-eval rows`). One phase,
@@ -2520,7 +2520,7 @@ Con, EnC, EnH, Tow and Yac, splits 81 and 86; 24 MOSES runs, 8,192 MB and 36,000
 the report step (`tools/gomea/round24_columns_report.py`, into
 `../gomea-results/server-run24/round24-report/`). The plan is **round24**
 (`tools/server/plan24.json`). Its state is in `../gomea-results/server-run24/`. Agent estimate
-(before any run): about 37 CPU-h, about 8-11 h with S0.
+(before any run): about 40 CPU-h, about 10-11 h with S0.
 
 * **S0:** pytest and the repro check. S0 pytest keeps its temporary files in
   `../gomea-results/server-run24/pytest-tmp/` on the results volume, because the server `/tmp`
