@@ -1,0 +1,13 @@
+{
+  "phase": "1bw",
+  "metrics": {
+    "Air": "cpu_s",
+    "Con": "cpu_s",
+    "EnC": "cpu_s",
+    "EnH": "cpu_s",
+    "Tow": "cpu_s",
+    "Yac": "cpu_s"
+  },
+  "primary": [],
+  "extend": false
+}
