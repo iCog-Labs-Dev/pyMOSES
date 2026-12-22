@@ -2682,3 +2682,92 @@ paths changes before the push, set their `commit` to the new code commit.
 **Following and stopping:** `status.sh`, `stop.sh` and `start.sh` with `--plan round25`;
 `tail -f ../gomea-results/server-run25/run.log`. After a stop, `start.sh --plan round25` goes on
 from the first step that is not done; runs with a `summary.json` do not run again.
+
+## Round 26 (DRAFT: the user has not approved the run yet; started by hand)
+
+Status: DRAFT. Do not start the round before the user approves
+`SERVER-ROUND26-PREREGISTRATION.md`.
+
+The round (`SERVER-ROUND26-PREREGISTRATION.md`) compares the exact memo of standalone reductions
+(`--reduct-memo on`) with no memo (`--reduct-memo off`). Both arms use `--contin-eval columns`.
+One phase, 1bw (`configs/gomea/phase1bw`: the COLS arm of round 24, that is BASE-TLS at 100K with
+columns, the arms MEMO-OFF and MEMO-ON in one manifest, Air, Con, EnC, EnH, Tow and Yac, splits
+81 and 86; 24 MOSES runs, 8,192 MB and 36,000 s each), then the report step
+(`tools/gomea/round26_memo_report.py`, into `../gomea-results/server-run26/round26-report/`).
+The report never prints an NMSE. The plan is **round26** (`tools/server/plan26.json`). Its state
+is in `../gomea-results/server-run26/`. Agent estimate (before any run): about 23 CPU-h, about
+5-6 h with S0 (7 runs at a time).
+
+* **S0:** pytest and the repro check. S0 pytest keeps its temporary files in
+  `../gomea-results/server-run26/pytest-tmp/` on the results volume, because the server `/tmp`
+  is only 1 GB. The orchestrator deletes that folder after S0.
+* **The guard:** `plan26.json` has `"requires": ["plan-done:round25"]`. No plan chains to it.
+* **The run order:** the manifest key `"order": "split-major"` (as round 25) makes the runner
+  start the runs split by split: split 81, then split 86. In each split the datasets are in name
+  order. For each dataset the MEMO-OFF run comes first and the MEMO-ON run is next to it. Thus
+  the two runs of a pair start next to each other.
+
+**One-time server steps before the round:**
+
+1. Make sure that round 25 ended:
+
+       bash tools/server/status.sh --plan round25
+
+   It must show `DONE`.
+2. Clear the old pytest folders:
+
+       rm -rf /tmp/pytest-of-jovyan
+
+3. Check the free space:
+
+       df -h ../gomea-results
+
+   The volume of `../gomea-results` must have at least 10 GB free. There is no minimum for
+   `/tmp`. If the space is not sufficient, free space first (old bundles, old pytest folders). Do
+   not delete results of earlier rounds that are not in a bundle on the local machine.
+4. Get the branch. The server is on `build/round25-rt`:
+
+       git fetch
+       git checkout build/round26
+       git pull --ff-only
+
+5. Run the set-up again:
+
+       bash tools/server/setup.sh
+
+   It must end with `SETUP OK`.
+6. Check for old state:
+
+       ls -d ../gomea-results/server-run26
+
+   It must show "No such file or directory". If it exists, move it aside. Never delete it:
+
+       ts=$(date +%s); [ -e ../gomea-results/server-run26 ] && mv ../gomea-results/server-run26 ../gomea-results/server-run26.old-$ts
+
+7. Remove the autostart block of round 25:
+
+       bash tools/server/uninstall_autostart.sh
+
+8. Start the round by hand:
+
+       bash tools/server/start.sh --plan round26
+
+9. Install the autostart for round 26:
+
+       bash tools/server/install_autostart.sh --plan round26
+
+   After a pod restart it resumes round 26 when it is not `DONE`.
+
+That is all. Do not run a separate smoke test on the server. Keep the round 24 results
+(`../gomea-results/phase1bu/`) and the round 25 results (`../gomea-results/phase1bv/`) on the
+server: the free checks of the report compare MEMO-OFF with them. Without them the report gives
+"not available" for that check. **Bring back the final bundle of `server-run26/`.**
+
+**S0 and the Boolean manifests:** this round changes `pymoses` (`--reduct-memo`), so the 15
+Boolean manifests (rounds 4, 6 and 12, and 1bs) name the new code commit `8335046`. If
+`pymoses`, `benchmarks` or `pyproject.toml` change again before the push, set their `commit` to
+the new code commit.
+
+**Following and stopping:** `status.sh`, `stop.sh` and `start.sh` with `--plan round26`;
+`tail -f ../gomea-results/server-run26/run.log`. After a stop, `start.sh --plan round26` goes on
+from the first step that is not done; runs with a `summary.json` do not run again.

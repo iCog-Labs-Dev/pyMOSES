@@ -11,6 +11,7 @@
 #   and --plan round23 (CPU profile of BASE-TLS at 100K: round22b chains to it; it starts only after round22b is DONE)
 #   and --plan round24 (column evaluator for regression: started by hand; it starts only after round23 is DONE)
 #   and --plan round25 (RT against LT-B, both with columns: started by hand; it starts only after round24 is DONE)
+#   and --plan round26 (memo of standalone reductions: started by hand; it starts only after round25 is DONE)
 set -u
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 CFG=${JUPYTER_CONFIG_DIR:-$HOME/.jupyter}/jupyter_server_config.py

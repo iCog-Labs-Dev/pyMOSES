@@ -7,6 +7,7 @@
 #   and --plan round23 (CPU profile of BASE-TLS at 100K: round22b chains to it; it starts only after round22b is DONE).
 #   and --plan round24 (column evaluator for regression: started by hand; it starts only after round23 is DONE).
 #   and --plan round25 (RT against LT-B, both with columns: started by hand; it starts only after round24 is DONE).
+#   and --plan round26 (memo of standalone reductions: started by hand; it starts only after round25 is DONE).
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 RES=$REPO/../gomea-results
 PY3=$REPO/.venv/bin/python; [ -x "$PY3" ] || PY3=python3
@@ -78,6 +79,7 @@ case "$PLAN_ARG" in
     round23) PLAN=$REPO/tools/server/plan23.json ;;
     round24) PLAN=$REPO/tools/server/plan24.json ;;
     round25) PLAN=$REPO/tools/server/plan25.json ;;
+    round26) PLAN=$REPO/tools/server/plan26.json ;;
     *) PLAN=$(realpath "$PLAN_ARG") ;;
 esac
 [ -f "$PLAN" ] || { echo "no plan file $PLAN" >&2; exit 2; }
