@@ -2590,3 +2590,93 @@ the new code commit.
 **Following and stopping:** `status.sh`, `stop.sh` and `start.sh` with `--plan round24`;
 `tail -f ../gomea-results/server-run24/run.log`. After a stop, `start.sh --plan round24` goes on
 from the first step that is not done; runs with a `summary.json` do not run again.
+
+## Round 25 (DRAFT: the user has not approved the run yet; started by hand)
+
+Status: DRAFT. Do not start the round before the user approves
+`SERVER-ROUND25-PREREGISTRATION.md`.
+
+The round (`SERVER-ROUND25-PREREGISTRATION.md`) compares RT (`--gomea-fos rt`) with LT-B
+(`--gomea-fos lt-b`) in BASE-TLS. Both arms use `--contin-eval columns`. The primary contrast is
+the CPU. One phase, 1bv (`configs/gomea/phase1bv`: BASE-TLS at 100K, the arms LTB-COLS and
+RT-COLS in one manifest, Tow, Air, Con, EnC, EnH and Yac, splits 81-90; 120 MOSES runs, 8,192 MB
+and 36,000 s each). The phase step also runs the standard phase report with
+`configs/gomea/phase1bv/spec.json`, into `../gomea-results/phase1bv/report-stage1/`. Then the
+report step runs `tools/gomea/round25_rt_report.py`, into
+`../gomea-results/server-run25/round25-report/`. The plan is **round25**
+(`tools/server/plan25.json`). Its state is in `../gomea-results/server-run25/`. Agent estimate
+(before any run): about 128 CPU-h, about 20 h with S0 (7 runs at a time).
+
+* **S0:** pytest and the repro check. S0 pytest keeps its temporary files in
+  `../gomea-results/server-run25/pytest-tmp/` on the results volume, because the server `/tmp`
+  is only 1 GB. The orchestrator deletes that folder after S0. Since `bc5bdee` the 3 regression
+  runs of the repro check use columns (the default). They must still match the recorded values.
+  A mismatch is flagged, and the round continues.
+* **The guard:** `plan25.json` has `"requires": ["plan-done:round24"]`. No plan chains to it.
+* **The run order:** the runner starts the runs in the order of the manifest: dataset, then arm,
+  then split. Tow is first (the longest runs). The two runs of a pair are not next to each other:
+  the 10 LTB-COLS runs of a dataset come before its 10 RT-COLS runs.
+
+**One-time server steps before the round:**
+
+1. Make sure that round 24 ended:
+
+       bash tools/server/status.sh --plan round24
+
+   It must show `DONE`.
+2. Clear the old pytest folders:
+
+       rm -rf /tmp/pytest-of-jovyan
+
+3. Check the free space:
+
+       df -h ../gomea-results
+
+   The volume of `../gomea-results` must have at least 10 GB free. There is no minimum for
+   `/tmp`. If the space is not sufficient, free space first (old bundles, old pytest folders). Do
+   not delete results of earlier rounds that are not in a bundle on the local machine.
+4. Get the branch. The server is on `build/round24-columns`:
+
+       git fetch
+       git checkout build/round25-rt
+       git pull --ff-only
+
+5. Run the set-up again:
+
+       bash tools/server/setup.sh
+
+   It must end with `SETUP OK`.
+6. Check for old state:
+
+       ls -d ../gomea-results/server-run25
+
+   It must show "No such file or directory". If it exists, move it aside. Never delete it:
+
+       ts=$(date +%s); [ -e ../gomea-results/server-run25 ] && mv ../gomea-results/server-run25 ../gomea-results/server-run25.old-$ts
+
+7. Remove the autostart block of round 24:
+
+       bash tools/server/uninstall_autostart.sh
+
+8. Start the round by hand:
+
+       bash tools/server/start.sh --plan round25
+
+9. Install the autostart for round 25:
+
+       bash tools/server/install_autostart.sh --plan round25
+
+   After a pod restart it resumes round 25 when it is not `DONE`.
+
+That is all. Do not run a separate smoke test on the server. Keep the round 22 results
+(`../gomea-results/phase1br/`) and the round 24 results (`../gomea-results/phase1bu/`) on the
+server: the free checks of the report compare with them. Without them the report gives "not
+available" for that check. **Bring back the final bundle of `server-run25/`.**
+
+**S0 and the Boolean manifests:** this round does not change `pymoses`, `benchmarks` or
+`pyproject.toml`, so the 15 Boolean manifests keep the code commit `bc5bdee`. If one of these
+paths changes before the push, set their `commit` to the new code commit.
+
+**Following and stopping:** `status.sh`, `stop.sh` and `start.sh` with `--plan round25`;
+`tail -f ../gomea-results/server-run25/run.log`. After a stop, `start.sh --plan round25` goes on
+from the first step that is not done; runs with a `summary.json` do not run again.

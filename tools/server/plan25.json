@@ -1,0 +1,41 @@
+{
+  "name": "server-round25-2026-12",
+  "description": "DRAFT: SERVER-ROUND25-PREREGISTRATION.md (the user has not approved it yet), phase 1bv: RT (random tree FOS) against LT-B in BASE-TLS, both with --contin-eval columns; the primary contrast is the CPU. S0 (pytest with its temporary files in {state}/pytest-tmp on the results volume, not in /tmp (the server /tmp is 1 GB; the folder is deleted after S0), and repro), then phase 1bv (configs/gomea/phase1bv/sr.json, one manifest: the round 16 BASE-TLS-100K arm of phase1bk/sr-100K.json plus --contin-eval columns: LTB-COLS with --gomea-fos lt-b and RT-COLS with --gomea-fos rt, on Tow (first: the longest runs), Air, Con, EnC, EnH and Yac, splits 81-90; 120 MOSES runs, 8,192 MB and 36,000 s each; the standard phase report with configs/gomea/phase1bv/spec.json: P (CPU), S (test NMSE, training NMSE, program size) and D (per dataset)), then the report (tools/gomea/round25_rt_report.py: the geometric mean of the CPU ratio with its bootstrap interval, demes, generations, linkage time, peak memory, the free checks against rounds 22 and 24 and the outcome row of section 5). The guard plan-done:round24 stops a start while round 24 is not DONE. No plan chains to this plan: the user starts it by hand. The phase needs the 6 datasets with splits 81-90 and 10 GB free on the volume of ../gomea-results. Agent estimate (before any run): about 128 CPU-h, about 20 h with S0.",
+  "state_dir": "server-run25",
+  "requires": [
+    "plan-done:round24"
+  ],
+  "steps": [
+    {
+      "id": "S0",
+      "type": "check",
+      "pytest": {
+        "tmp_in_state": true
+      },
+      "repro": {}
+    },
+    {
+      "id": "phase1bv",
+      "type": "phase",
+      "phase": "phase1bv",
+      "requires": [
+        "datasets:Air,Con,EnC,EnH,Tow,Yac:81-90",
+        "disk-free:results=10"
+      ],
+      "per_run_mb": 8192
+    },
+    {
+      "id": "report",
+      "type": "choice",
+      "argv": [
+        ".venv/bin/python",
+        "tools/gomea/round25_rt_report.py",
+        "--results",
+        "{results}",
+        "--out",
+        "{state}/round25-report"
+      ],
+      "record": "{state}/round25-report/verdict.json"
+    }
+  ]
+}

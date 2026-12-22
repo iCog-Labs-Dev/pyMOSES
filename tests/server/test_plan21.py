@@ -286,10 +286,10 @@ def test_no_other_plan_sets_a_choice_time_limit(plan):
 def test_the_plan_requires_round20c_done_and_no_other_plan_has_the_key():
     assert PLAN["requires"] == ["plan-done:round20c"]
     for f in SERVER.glob("plan*.json"):
-        # rounds 22, 22b, 23 and 24 have their own guards (test_plan22.py, test_plan22b.py,
-        # test_plan23.py, test_plan24.py)
+        # rounds 22, 22b, 23, 24 and 25 have their own guards (test_plan22.py,
+        # test_plan22b.py, test_plan23.py, test_plan24.py, test_plan25.py)
         if f.name not in ("plan21.json", "plan22.json", "plan22b.json", "plan23.json",
-                          "plan24.json"):
+                          "plan24.json", "plan25.json"):
             assert "requires" not in load(f), f.name  # the guard is inert for them
 
 
