@@ -31,9 +31,21 @@ No direct C++ symbol -- a real C++ process has no equivalent (the cache
 lives until the process exits), and the caching behaviour ITSELF (not
 this reset hook) is what `test_contin_reduction.py`'s own dedicated
 test proves.
+
+NOT A PORT (pyMoses extension, `--reduct-memo`, server round 26; no C++
+counterpart): the inner reduction of `reduce_distribute` goes through a
+`memoized` (meta_rules.py). That call reduces a standalone copy from its
+root, so a memo of it is exact. The memo is off by default, and then the
+`memoized` only calls the rule. `set_reduct_memo` switches it, in any order
+with the first `contin_reduction` call: the setting is a module value that
+each build reads, and `set_reduct_memo` also changes the memo of the rule
+that exists. The store belongs to the singleton rule, so a new rule (after
+`_reset_cache_for_testing`) starts with an empty store.
 """
 
 from __future__ import annotations
+
+import threading
 
 from pymoses.comboreduct.combo.vertex import builtin, combo_tree
 from pymoses.comboreduct.reduct.branch_rules import (
@@ -65,6 +77,8 @@ from pymoses.comboreduct.reduct.meta_rules import (
     downwards,
     ignore_size_increase,
     iterative,
+    memo_state,
+    memoized,
     sequential,
     upwards,
     when,
@@ -74,11 +88,52 @@ from pymoses.util.tree import tree_node
 
 _cached_rule: rule | None = None
 
+# NOT A PORT (`--reduct-memo`, server round 26): the values of the option, the
+# capacity of the store (SERVER-ROUND26-PREREGISTRATION.md, section 3), the
+# setting, and the memo of the singleton rule (None before the first build).
+REDUCT_MEMO_OFF = "off"
+REDUCT_MEMO_ON = "on"
+REDUCT_MEMO_CHOICES = (REDUCT_MEMO_OFF, REDUCT_MEMO_ON)
+REDUCT_MEMO_CAPACITY = 2000
+_reduct_memo_on = False
+_distribute_memo: memoized | None = None
+_memo_lock = threading.Lock()
+
+
+def set_reduct_memo(on: bool) -> None:
+    """NOT A PORT (`--reduct-memo`): switch the memo of the inner reduction
+    of `reduce_distribute` on or off, empty its store and reset its
+    counters. Correct before and after the first `contin_reduction` call."""
+    global _reduct_memo_on
+    with _memo_lock:
+        _reduct_memo_on = bool(on)
+        memo = _distribute_memo
+        if memo is not None:
+            memo.state.enabled = _reduct_memo_on
+            memo.state.clear()
+            memo.state.reset_counters()
+
+
+def reduct_memo_on() -> bool:
+    """NOT A PORT (`--reduct-memo`): True when the memo is on."""
+    return _reduct_memo_on
+
+
+def reduct_memo_report() -> dict:
+    """NOT A PORT (`--reduct-memo`): the counters of the memo
+    (`memo_state.report`). Zeros before the first `contin_reduction` call."""
+    memo = _distribute_memo
+    state = memo_state(REDUCT_MEMO_CAPACITY) if memo is None else memo.state
+    return state.report()
+
 
 def _reset_cache_for_testing() -> None:
-    """No direct C++ symbol -- see this module's own docstring."""
-    global _cached_rule
-    _cached_rule = None
+    """No direct C++ symbol -- see this module's own docstring. The memo of
+    the old rule goes with it; the setting of `set_reduct_memo` stays."""
+    global _cached_rule, _distribute_memo
+    with _memo_lock:
+        _cached_rule = None
+        _distribute_memo = None
 
 
 def contin_reduction(reduct_effort: int, ignore_ops: set) -> rule:
@@ -88,7 +143,7 @@ def contin_reduction(reduct_effort: int, ignore_ops: set) -> rule:
     behaviour: only the FIRST call's arguments, ever, actually shape the
     returned rule.
     """
-    global _cached_rule
+    global _cached_rule, _distribute_memo
     if _cached_rule is not None:
         return _cached_rule
 
@@ -147,7 +202,17 @@ def contin_reduction(reduct_effort: int, ignore_ops: set) -> rule:
         name="complete_factorize",
     )
 
-    complete_distribute = downwards(reduce_distribute(iter_without_factorize_distribute))
+    # NOT A PORT (`--reduct-memo`, server round 26): `reduce_distribute`
+    # reduces a standalone copy from its root (`self._reduction(tr_copy)`),
+    # so a memo of that call is exact. With the memo off, `memoized` only
+    # calls `iter_without_factorize_distribute`.
+    distribute_memo = memoized(
+        iter_without_factorize_distribute,
+        REDUCT_MEMO_CAPACITY,
+        enabled=False,
+        name="distribute_memo",
+    )
+    complete_distribute = downwards(reduce_distribute(distribute_memo))
 
     res = iterative(
         sequential(
@@ -159,8 +224,11 @@ def contin_reduction(reduct_effort: int, ignore_ops: set) -> rule:
         name="contin_reduction",
     )
 
-    if _cached_rule is None:
-        _cached_rule = res
+    with _memo_lock:
+        if _cached_rule is None:
+            _cached_rule = res
+            distribute_memo.state.enabled = _reduct_memo_on
+            _distribute_memo = distribute_memo
     return _cached_rule
 
 

@@ -137,7 +137,9 @@ give `const_opt` (LM calls, guard rejections) and the deme columns of `phase_rep
 `lexicase` (`lexicase_summary`). When the scorer evaluates by columns (server round 24:
 `--contin-eval columns`, or the default `auto` on regression since 2026-12-22) the log ends
 with one "contin_eval" event, which the summary copies as `contin_eval`
-(`contin_eval_summary`). `--contin-eval rows` gives no such event.
+(`contin_eval_summary`). `--contin-eval rows` gives no such event. With `--reduct-memo on`
+(server round 26) the log ends with one "reduct_memo" event (after "contin_eval"), which the
+summary copies as `reduct_memo` (`reduct_memo_summary`). The default off gives no such event.
 
 **Server round 19 (`SERVER-ROUND19-PREREGISTRATION.md`; a new field only).** `const_opt_moves`
 (`moves_summary`): when the GOMEA log has "end" events with a `const_opt_moves` record (the
@@ -885,6 +887,9 @@ def _run_one(job: dict) -> dict:
     ce = contin_eval_summary(run_dir / "events.jsonl")
     if ce is not None:
         summary["contin_eval"] = ce  # server round 24 (absent with --contin-eval rows)
+    rm = reduct_memo_summary(run_dir / "events.jsonl")
+    if rm is not None:
+        summary["reduct_memo"] = rm  # server round 26 (absent with --reduct-memo off)
     rv = rv_summary(run_dir / "events.jsonl", summary["n_evals"])
     if rv is not None:
         summary["rv"] = rv  # server round 16 (absent without the RV option)
@@ -1331,6 +1336,19 @@ def contin_eval_summary(events: Path) -> dict | None:
     out = None
     for ev in _read_events(events):
         if ev.get("type") == "contin_eval":
+            out = {k: v for k, v in ev.items() if k != "type"}
+    return out
+
+
+def reduct_memo_summary(events: Path) -> dict | None:
+    """Server round 26 (`--reduct-memo on`): the run's "reduct_memo" event of the GOMEA log
+    (`capacity`, `entries`, `hits`, `misses`, `no_key`, `not_root`, `not_stored`, `evictions`
+    and `key_s`: the counters of the memo of the continuous reducer,
+    `meta_rules.memo_state.report`; pyMoses writes it once, at the end of the run), or `None`
+    when the log has none (the memo is off)."""
+    out = None
+    for ev in _read_events(events):
+        if ev.get("type") == "reduct_memo":
             out = {k: v for k, v in ev.items() if k != "type"}
     return out
 

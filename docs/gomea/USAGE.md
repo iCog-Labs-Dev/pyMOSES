@@ -144,6 +144,7 @@ to, so an invalid value is always rejected.
 | `--exemplar-selection {boltzmann,lexicase}` | `boltzmann` | Port-only (server round 13, arm BASE-LEX, backlog A4), regression only (`-H it`, a contin target scored by `contin_bscore`), any optimizer. `boltzmann` is classic MOSES. `lexicase` selects the next exemplar by epsilon-lexicase on the per-row training errors (`-` the behavioural score, after linear scaling): the pool is the candidates that the Boltzmann rule may select (finite penalized score, the revisit rule); the rows in a random order from the run RNG; on each row, epsilon = the median absolute deviation of the whole pool's errors, and the candidates within (lowest error of the remaining ones) + epsilon stay; it stops at one candidate or after the last row, then picks one of the remaining ones at random. It ignores the complexity penalty. The `size() == 1` shortcut and the visit count are as for `boltzmann`. The merge keeps the behavioural scores of the metapopulation (the recompute of `keep_bscore`); these scorer calls are not evaluations. The GOMEA log ends with one "lexicase" event (`n_cases`, `selections`, `cases_used_mean`, `cases_used_max`, `pool_size_mean`, `bscore_recomputes`, `bscore_recompute_cpu_s`); the runner copies it to the summary as `lexicase`. Code: `pymoses/moses/metapopulation/lexicase.py`. |
 | `--linear-scaling {0,1,terms}` | `0` (off) | Port-only, regression only (squared error), any optimizer: `1` scores each program `f` on `a + b·f`, the least-squares fit of `f` to the training target. See [Linear scaling](#linear-scaling---linear-scaling). `terms` (server round 12, T2.2; with `--const-opt none`, and since server round 13 also `lm`, see the next rows) splits `f` at a top-level `+` into terms `t_i` (else one term) and scores `w_0 + Σ w_i·t_i`, fitted by least squares on the training rows (`least_squares.fit_terms` in `pymoses/moses/scoring/`). A program with one term, a numeric or constant term, collinear terms (a pivot ≤ 1e-12 on the unit-diagonal Gram matrix of the centred terms; for two terms 1 − r² ≤ 1e-12), a term output that is not finite, or a term that cannot be evaluated gets the `1` score. `tools/gomea/sr_eval.py --terms` refits the weights on the training split by the same rule; the runner does that for an arm with `--linear-scaling terms` and records `terms` (`n_terms`, `fallback`, `reason`, `weights`) in the summary. |
 | `--contin-eval {auto,rows,columns}` | `auto` | Port-only (server round 24), any optimizer. How the scorer evaluates a program on the training rows: `rows` walks the program again for each row (classic MOSES), `columns` walks it one time and evaluates each node on all rows (regression only: a contin target scored by `contin_bscore`; any other problem refuses it). `auto` uses `columns` for table regression (`-H it` with a contin target) and `rows` for all other problems, without an error. The scores are bit-identical. `--contin-eval rows` gives the old path. See [Column evaluation](#column-evaluation---contin-eval). |
+| `--reduct-memo {off,on}` | `off` | Port-only (server round 26), any optimizer. `on` keeps the results of the inner reduction of `reduce_distribute` (in the continuous reducer) in an exact memo of 2,000 entries. The reduced programs do not change; only the CPU time can change. `off` is classic MOSES. With `on` the GOMEA log ends with one "reduct_memo" event. See [Reduct memo](#reduct-memo---reduct-memo). |
 | `--const-opt {none,lm,mutate,polish}` | `none` | Regression with `-a gomea` or `-a hc-gomea` only: tune numeric constants (server round 3). `lm`: Levenberg-Marquardt on each deme's best program; `mutate`: Gaussian coefficient mutation after each GOM step (needs `--gomea-contin copy`); `polish`: LM once on the final best program (needs `--const-opt-val`). Every pass over the training rows counts as one evaluation. See [Constant tuning](#constant-tuning---const-opt). |
 | `--const-opt-val FILE` | none | With `--const-opt polish` or `--const-opt-guard val` only: the validation table (the training columns, target `y`). `tools/gomea/moses_sr_runner.py` writes and passes it (`val_scaled.csv`). |
 | `--const-opt-guard {none,val}` | `none` | With `--const-opt lm` only (server round 5). `val`: the tuned constants replace the old ones only if the training error is lower and the validation NMSE is not worse. Needs `--const-opt-val`. See [Constant tuning](#constant-tuning---const-opt). |
@@ -391,6 +392,33 @@ plain score, `--linear-scaling 1` and `--linear-scaling terms`. LM (`--const-opt
   `tools/gomea/moses_sr_runner.py` copies it into the run summary as `contin_eval`. With rows
   there is no such event and no such field. So a default regression run has this event and
   field, and a run before 2026-12-22 does not.
+
+## Reduct memo (`--reduct-memo`)
+
+Port-only (server round 26, `SERVER-ROUND26-PREREGISTRATION.md`; no C++ counterpart). The default
+is `off`, the code of classic MOSES. The option changes the CPU time, not the search: each reduced
+program is the same.
+
+* **The place.** `reduce_distribute` (in `contin_reduction`) makes a standalone copy of a
+  subtree and reduces it from its root. That inner reduction depends only on the copy, so a memo
+  of it is exact. With `on` this call goes through the memo. No other rule uses the memo.
+* **The memo.** `memoized` and `exact_subtree_key` in
+  `pymoses/comboreduct/reduct/meta_rules.py`. It applies only at the root of a tree without
+  assumptions. The key is exact: for each node in pre-order the vertex class, the value and the
+  child count. A number is keyed on its raw bits (so `0.0` and `-0.0` are different), an argument
+  on its signed index. A tree with `rand` or with an unknown vertex type gets no key; then the
+  rule runs without the memo. A hit copies the stored tree and keeps the root node. The store is
+  an LRU of 2,000 entries in the continuous reducer, one for each process.
+* **Where the continuous reducer runs.** The memo applies wherever the reducer runs: the
+  reduction of candidates and the reduction in knob building (`-H it` with a contin output, and
+  `-H sr`), and the contin argument of a `0<` predicate in the logical reduction (Boolean
+  problems with contin inputs).
+* **Counters.** With `on` and `--gomea-log`, the log ends with one "reduct_memo" event (after the
+  "contin_eval" event): `capacity`, `entries` (at the end of the run), `hits`, `misses`, `no_key`
+  (calls without a key), `not_root` (calls not at the root, or with assumptions), `not_stored`
+  (misses whose rule added assumptions or replaced the root), `evictions` and `key_s` (the
+  seconds to make the keys). `tools/gomea/moses_sr_runner.py` copies it into the run summary as
+  `reduct_memo`. With `off` there is no such event and no such field.
 
 ## Constant tuning (`--const-opt`)
 

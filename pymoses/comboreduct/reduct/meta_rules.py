@@ -71,6 +71,12 @@ diverges from an all-untyped approximation on exactly this mechanism (see
 that module's docstring and task-5-report.md).
 """
 
+import struct
+import threading
+import time
+from collections import OrderedDict
+
+from pymoses.comboreduct.combo.argument import argument
 from pymoses.comboreduct.combo.assumption import copy_all_assumptions, equal_assumptions
 from pymoses.comboreduct.combo.vertex import builtin, combo_tree, equal_subtree_vertex_safe
 from pymoses.comboreduct.reduct.reduct import replace_without_changing_it, rule
@@ -402,3 +408,176 @@ class ignore_size_increase(rule):
         self.r(tr, it)
         if tmp.size() <= tr.count(it):
             replace_without_changing_it(tr, it, tmp.begin())
+
+
+# ---------------------------------------------------------------------------
+# NOT A PORT (pyMoses extension, `--reduct-memo`, server round 26; no C++
+# counterpart): a memo of the rules that apply at the root of a standalone
+# tree. See SERVER-ROUND26-PREREGISTRATION.md, section 3.
+# ---------------------------------------------------------------------------
+
+_DOUBLE = struct.Struct("<d")
+
+
+def exact_subtree_key(node: tree_node) -> tuple | None:
+    """No C++ counterpart: an exact, collision-free key of the subtree at
+    `node`, or None ("do not memoize").
+
+    The key is a flat pre-order sequence of (vertex class, exact value,
+    child count), one triple for each node. The triples have a fixed length,
+    so the sequence gives the tree and nothing else. The values:
+
+    * a contin (`float`): its 8 raw bytes, so `0.0` and `-0.0` are
+      different, and so are NaNs with different signs or payloads;
+    * an argument: its signed index (`idx`);
+    * a builtin: its int; the class stays in the key, so `1.0` and a
+      builtin with the int 1 never give the same key;
+    * a string or an `enum_t`: its text.
+
+    The key holds no vertex object: an `argument` is mutable (`negate()`).
+    A tree with `rand` gives None, because its value is random. Any other
+    payload type gives None too, so a vertex kind that this function does
+    not know never gets a wrong hit.
+    """
+    key: list = []
+    append = key.append
+    stack = [node]
+    pop = stack.pop
+    while stack:
+        n = pop()
+        data = n.data
+        cls = type(data)
+        if cls is float:
+            value: object = _DOUBLE.pack(data)
+        elif cls is argument:
+            value = data.idx
+        elif cls is builtin:
+            if data is builtin.rand:
+                return None
+            value = int(data)
+        elif isinstance(data, str):
+            value = str(data)
+        else:
+            return None
+        children = []
+        child = n.first_child
+        while child is not None:
+            children.append(child)
+            child = child.next_sibling
+        append(cls)
+        append(value)
+        append(len(children))
+        if children:
+            children.reverse()
+            stack.extend(children)
+    return tuple(key)
+
+
+class memo_state:
+    """No C++ counterpart: the store and the counters of one `memoized`.
+
+    A separate object, so that the shallow `rule.clone()` copies of a
+    `memoized` share one store and one set of counters. `enabled` False
+    makes the `memoized` a plain call of its rule.
+    """
+
+    def __init__(self, capacity: int, enabled: bool = True) -> None:
+        if capacity < 1:
+            raise ValueError(f"memo capacity must be at least 1, got {capacity}")
+        self.capacity = capacity
+        self.enabled = enabled
+        self.cache: OrderedDict[tuple, combo_tree] = OrderedDict()
+        self.lock = threading.Lock()
+        self.reset_counters()
+
+    def reset_counters(self) -> None:
+        self.hits = 0  # the stored result replaced the call of the rule
+        self.misses = 0  # a key, but no stored result: the rule ran
+        self.no_key = 0  # no key (`rand` or an unknown payload): the rule ran
+        self.not_root = 0  # not at the root, or the tree has assumptions: the rule ran
+        self.not_stored = 0  # a miss whose result is not stored (see `memoized.apply`)
+        self.evictions = 0  # entries that the LRU removed
+        self.key_s = 0.0  # seconds in `exact_subtree_key`
+
+    def clear(self) -> None:
+        with self.lock:
+            self.cache.clear()
+
+    def report(self) -> dict:
+        """The counters, the capacity and the number of stored entries."""
+        return {
+            "capacity": self.capacity,
+            "entries": len(self.cache),
+            "hits": self.hits,
+            "misses": self.misses,
+            "no_key": self.no_key,
+            "not_root": self.not_root,
+            "not_stored": self.not_stored,
+            "evictions": self.evictions,
+            "key_s": self.key_s,
+        }
+
+
+class memoized(rule):
+    """No C++ counterpart: apply the wrapped rule through a bounded LRU memo
+    of its results on standalone trees.
+
+    The memo applies only when the rule is called at the ROOT of a tree
+    that has no assumptions. There the result depends only on the content
+    of the tree, because each comboreduct rule is a deterministic tree
+    rewriter (no random draw, no log, no counter). The key is
+    `exact_subtree_key` of the tree. A hit replaces the content of the tree
+    with a copy of the stored result and keeps the root node
+    (`replace_without_changing_it`). The stored value is a copy of the
+    reduced tree. A rule that adds assumptions, or that replaces the root
+    node, gives no stored entry. Each other call goes to the wrapped rule
+    unchanged. The memo knows nothing about the domain of the tree.
+    """
+
+    def __init__(
+        self, r: rule, capacity: int, enabled: bool = True, name: str = "memoized"
+    ) -> None:
+        super().__init__(name)
+        self.r = r.clone()
+        self.state = memo_state(capacity, enabled)
+
+    def apply(self, tr: combo_tree, it: tree_node) -> None:
+        st = self.state
+        if not st.enabled:
+            self.r(tr, it)
+            return
+        if it is not tr.begin() or getattr(tr, "assumptions", None):
+            st.not_root += 1
+            self.r(tr, it)
+            return
+        t0 = time.perf_counter()
+        key = exact_subtree_key(it)
+        st.key_s += time.perf_counter() - t0
+        if key is None:
+            st.no_key += 1
+            self.r(tr, it)
+            return
+        cache = st.cache
+        with st.lock:
+            stored = cache.get(key)
+            if stored is not None:
+                cache.move_to_end(key)
+                st.hits += 1
+            else:
+                st.misses += 1
+        if stored is not None:
+            replace_without_changing_it(tr, it, stored.begin())
+            return
+        self.r(tr, it)
+        if getattr(tr, "assumptions", None) or it is not tr.begin():
+            # The rule added assumptions or replaced the root node: the
+            # content of the tree alone does not give the result.
+            st.not_stored += 1
+            return
+        result = combo_tree(it)
+        with st.lock:
+            cache[key] = result
+            cache.move_to_end(key)
+            while len(cache) > st.capacity:
+                cache.popitem(last=False)
+                st.evictions += 1

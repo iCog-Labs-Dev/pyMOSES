@@ -207,6 +207,7 @@ from pymoses.comboreduct.combo.iostream_combo import (
     tree_to_stream_str,
 )
 from pymoses.comboreduct.combo.vertex import combo_tree
+from pymoses.comboreduct.reduct.contin_reduction import reduct_memo_on, reduct_memo_report
 from pymoses.comboreduct.type_checker.type_signature import TypeSignature
 from pymoses.gomea import (
     UnsupportedRepresentation,
@@ -797,6 +798,13 @@ def metapop_moses_results_b(
         from pymoses.gomea.telemetry import TelemetrySink
 
         TelemetrySink(gomea_params.telemetry_path).emit("contin_eval", **column_eval.report())
+    # NOT A PORT (pyMoses extension, `--reduct-memo`, server round 26): the counters of the
+    # memo of the continuous reducer, one "reduct_memo" event at the end of the GOMEA log, after
+    # "contin_eval" (absent with the default off, or without a GOMEA log).
+    if gomea_params is not None and reduct_memo_on():
+        from pymoses.gomea.telemetry import TelemetrySink
+
+        TelemetrySink(gomea_params.telemetry_path).emit("reduct_memo", **reduct_memo_report())
     printer(metapop, dex, stats)
 
 

@@ -196,7 +196,13 @@ import sys
 
 from pymoses.comboreduct.combo.iostream_combo import _builtin_str_to_vertex, str_to_combo_tree
 from pymoses.comboreduct.combo.vertex import builtin
-from pymoses.comboreduct.reduct.contin_reduction import contin_reduction
+from pymoses.comboreduct.reduct.contin_reduction import (
+    REDUCT_MEMO_CHOICES,
+    REDUCT_MEMO_OFF,
+    REDUCT_MEMO_ON,
+    contin_reduction,
+    set_reduct_memo,
+)
 from pymoses.comboreduct.reduct.logical_reduction import logical_reduction
 from pymoses.gomea import gomea_parameters
 from pymoses.gomea.optimizer import DYNAMIC_POP_SIZE
@@ -727,6 +733,19 @@ _PORT_OPTIONS = (
         "columns needs inputs that are all continuous (else it uses the rows "
         "way), and it uses the rows way for each program with an unusual case. "
         "Default auto.",
+    ),
+    # NOT A PORT, server round 26 (SERVER-ROUND26-PREREGISTRATION.md; no C++ counterpart): an
+    # exact memo of the inner reduction of `reduce_distribute` (contin_reduction.py). Off by
+    # default: the code of classic MOSES.
+    (
+        "--reduct-memo",
+        "reduct_memo",
+        str,
+        REDUCT_MEMO_OFF,
+        "on = keep the results of the inner reduction of reduce_distribute (in "
+        "the continuous reducer) in an exact memo of the last 2,000 different "
+        "trees, to use less CPU time; the reduced programs do not change. off = "
+        "classic MOSES. Default off.",
     ),
     # Constant tuning, server round 3 (off by default: a default run is
     # unchanged; pymoses/gomea/const_opt.py).
@@ -2082,6 +2101,16 @@ class problem_params:
                 f"got {contin_eval}"
             )
         self.contin_eval = contin_eval
+        # NOT A PORT (pyMoses extension, server round 26): `--reduct-memo`. The continuous
+        # reducer is a process-wide singleton (contin_reduction.py); `set_reduct_memo` sets
+        # it before or after its first build, and starts the counters of this run.
+        reduct_memo = getattr(args, "reduct_memo", REDUCT_MEMO_OFF)
+        if reduct_memo not in REDUCT_MEMO_CHOICES:
+            raise ValueError(
+                f"--reduct-memo must be one of {', '.join(REDUCT_MEMO_CHOICES)}, got {reduct_memo}"
+            )
+        self.reduct_memo = reduct_memo
+        set_reduct_memo(reduct_memo == REDUCT_MEMO_ON)
 
         # -- Set depth (C++: :2371-2372 `set_depth(contin_depth)`) --
         # `representation.py`'s module-level `_depth` static, exactly as
