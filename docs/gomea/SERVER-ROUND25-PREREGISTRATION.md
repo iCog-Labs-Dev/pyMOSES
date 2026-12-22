@@ -1,6 +1,6 @@
 # Server round 25: RT against LT-B in BASE-TLS, both with columns (phase 1bv)
 
-Status: DRAFT (agent, 2026-12-22). The user asked for this round on 2026-12-22: "run both the LT and RT on the new refactored code [...] I want to know if that has some type of CPU time reduction as well".
+Status: approved by the user (2026-12-22: "yes, fix R25-1 and push round 25"), with the fix of review finding R25-1 (the two runs of a pair start next to each other), before any run. The user asked for this round on 2026-12-22: "run both the LT and RT on the new refactored code [...] I want to know if that has some type of CPU time reduction as well".
 
 ## 1. Why
 
