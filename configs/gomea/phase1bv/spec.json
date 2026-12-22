@@ -1,0 +1,93 @@
+{
+  "phase": "1bv",
+  "metrics": {
+    "Air": "cpu_s",
+    "Con": "cpu_s",
+    "EnC": "cpu_s",
+    "EnH": "cpu_s",
+    "Tow": "cpu_s",
+    "Yac": "cpu_s"
+  },
+  "primary": [],
+  "extend": false,
+  "pooled_problems": [
+    "Air",
+    "Con",
+    "EnC",
+    "EnH",
+    "Tow",
+    "Yac"
+  ],
+  "contrast_families": [
+    {
+      "name": "P",
+      "role": "primary",
+      "contrasts": [
+        [
+          "rt-vs-ltb-cpu",
+          "RT-COLS",
+          "LTB-COLS",
+          "cpu_s"
+        ]
+      ]
+    },
+    {
+      "name": "S",
+      "role": "secondary",
+      "contrasts": [
+        [
+          "rt-vs-ltb-test",
+          "RT-COLS",
+          "LTB-COLS",
+          "test_nmse"
+        ],
+        [
+          "rt-vs-ltb-train",
+          "RT-COLS",
+          "LTB-COLS",
+          "train_nmse"
+        ],
+        [
+          "rt-vs-ltb-size",
+          "RT-COLS",
+          "LTB-COLS",
+          "program_size"
+        ]
+      ]
+    },
+    {
+      "name": "D",
+      "role": "descriptive",
+      "per_dataset": true,
+      "contrasts": [
+        [
+          "rt-vs-ltb-cpu",
+          "RT-COLS",
+          "LTB-COLS",
+          "cpu_s"
+        ],
+        [
+          "rt-vs-ltb-test",
+          "RT-COLS",
+          "LTB-COLS",
+          "test_nmse"
+        ],
+        [
+          "rt-vs-ltb-train",
+          "RT-COLS",
+          "LTB-COLS",
+          "train_nmse"
+        ],
+        [
+          "rt-vs-ltb-size",
+          "RT-COLS",
+          "LTB-COLS",
+          "program_size"
+        ]
+      ]
+    }
+  ],
+  "deme_table": true,
+  "size_terms": true,
+  "run_table": true
+}

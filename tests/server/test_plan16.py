@@ -321,7 +321,8 @@ def test_datasets_and_fresh_splits_and_no_extension():
 LATER = ("phase1bl", "phase1bl-a", "phase1bm", "phase1bm-b", "phase1bn", "phase1bo", "phase1bo-a",
          "phase1bp", "phase1bp-gpg", "phase1bp-probe", "phase1br",
          "phase1bt",  # 1bt (round 23) profiles BASE-TLS-100K on splits 81 and 86 on purpose
-         "phase1bu")  # 1bu (round 24) repeats these runs with --contin-eval rows and columns
+         "phase1bu",  # 1bu (round 24) repeats these runs with --contin-eval rows and columns
+         "phase1bv")  # 1bv (round 25): RT and LT-B with columns on the round 16 splits 81-90
 
 
 def test_splits_81_to_90_are_new():
