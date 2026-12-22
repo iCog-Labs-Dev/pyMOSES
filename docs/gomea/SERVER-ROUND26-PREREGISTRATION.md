@@ -61,7 +61,9 @@ Both arms use the BASE-TLS-100K arm of `configs/gomea/phase1bk/sr-100K.json`, wi
 | MEMO-OFF | `--reduct-memo off` | Air, Con, EnC, EnH, Tow, Yac | 81, 86 | 12 |
 | MEMO-ON | `--reduct-memo on` | the same | 81, 86 | 12 |
 
-24 runs in one manifest, so that both arms run at the same time on the same machine.
+24 runs in one manifest, so that both arms run at the same time on the same machine. The manifest has `"order": "split-major"` (as round 25 after review finding R25-1), so the two runs of a pair start next to each other.
+
+Code: the branch `build/round26`, on top of round 25 (`3333971`).
 
 ## 6. Checks and decision rule (fixed now)
 
@@ -69,7 +71,7 @@ Both arms use the BASE-TLS-100K arm of `configs/gomea/phase1bk/sr-100K.json`, wi
 2. **CPU (primary).** The ratio ON / OFF of `cpu_s` for each pair; the pooled value is the geometric mean over the 12 pairs. Descriptive, with fixed limits.
 3. **Adoption proposal.** If all 12 pairs are identical, the pooled ratio is at most 0.90, and no dataset has a mean ratio above 1.00 (arithmetic mean of its two splits), the agent proposes `on` as the default. The user decides.
 4. **Secondary.** The CPU ratio per dataset; the memo counters (hit rate, calls without a key, evictions); peak memory of both arms. A peak of ON more than 200 MB above OFF is reported as a finding.
-5. **Free check.** MEMO-OFF against round 24 COLS on the same dataset and split: the same evaluation count and final program.
+5. **Free checks.** MEMO-OFF against round 24 COLS (`../gomea-results/phase1bu/phase1bu-sr`) and against round 25 LTB-COLS (`../gomea-results/phase1bv/phase1bv-sr`, splits 81 and 86) on the same dataset and split: the same evaluation count and final program. A check without the old runs gives "not available".
 
 The report never prints NMSE. If the programs are identical, the errors are identical too.
 
