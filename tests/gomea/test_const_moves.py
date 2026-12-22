@@ -718,15 +718,18 @@ def test_the_first_deme_starts_as_the_base_run(tmp_path):
 def test_mutate_with_per_term_weights_fits_the_weights_again_for_each_trial(monkeypatch, tmp_path):
     from pymoses.moses.scoring import bscores
 
+    # The per-term fit of the scorer. Since 2026-12-22 the default `--contin-eval auto`
+    # evaluates the terms by columns: that path calls `fit_terms` and not `fit_program_terms`,
+    # so the probe is `_term_fit`, which both paths (columns and rows) go through.
     fits: list = []
-    orig_fit = bscores.fit_program_terms
+    orig_fit = bscores.contin_bscore._term_fit
 
-    def fit(tr, rows, targets, iv):
-        out = orig_fit(tr, rows, targets, iv)
+    def fit(self, tr, iv):
+        out = orig_fit(self, tr, iv)
         fits.append((_cache_key(tr), out))
         return out
 
-    monkeypatch.setattr(bscores, "fit_program_terms", fit)
+    monkeypatch.setattr(bscores.contin_bscore, "_term_fit", fit)
     trials: list = []
     orig_trial = ContinMover._trial
 

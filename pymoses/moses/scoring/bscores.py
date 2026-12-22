@@ -479,7 +479,8 @@ class contin_bscore(bscore_base):
         self._linear_scaling_terms = False
         self._terms_stats: dict[str, int] | None = None
         # NOT A PORT (pyMoses extension, `--contin-eval columns`, server round 24): evaluate
-        # programs by columns. Off by default (`None`). See `set_contin_eval_columns`.
+        # programs by columns. Off by default (`None`). See `set_contin_eval_columns`. The CLI
+        # default `--contin-eval auto` sets it on for table regression.
         self._column_eval: ColumnEvaluator | None = None
 
     def init(self, eft: contin_bscore.err_function_type = err_function_type.squared_error) -> None:

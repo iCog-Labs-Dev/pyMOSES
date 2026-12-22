@@ -48,6 +48,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from contin_eval_default import without_final_contin_eval
 
 REPO = Path(__file__).resolve().parents[2]
 DATA = Path(__file__).resolve().parent / "data" / "const_opt_none"
@@ -166,7 +167,7 @@ def canonical_log(text: str) -> str:
 def canonical_events(text: str) -> str:
     """The ``--gomea-log`` events without their wall-clock fields."""
     lines = []
-    for line in text.splitlines():
+    for line in without_final_contin_eval(text.splitlines()):
         ev = {k: v for k, v in json.loads(line).items() if k not in CLOCK_KEYS}
         lines.append(json.dumps(ev, sort_keys=True))
     return ("\n".join(lines) + "\n").replace(str(DATA), "DATA") if lines else ""

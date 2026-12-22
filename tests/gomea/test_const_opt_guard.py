@@ -14,6 +14,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 import pytest
+from contin_eval_default import without_final_contin_eval
 
 from pymoses.comboreduct.combo.iostream_combo import str_to_combo_tree
 from pymoses.gomea.const_opt import RegressionRows, guard_accepts, validation_nmse
@@ -306,7 +307,8 @@ def test_lm_and_polish_are_byte_identical_to_ed7e383(name, tmp_path):
              "polish": ["--const-opt", "polish", "--const-opt-val", str(DATA / "train.csv")]}[name]
     out, events = _run(_ARGV + extra, tmp_path)
     assert out == (LM_REF / f"{name}.out").read_text()
-    assert _canonical(events).replace(str(DATA), "DATA") == (
+    lines = without_final_contin_eval(_canonical(events).splitlines())
+    assert ("\n".join(lines) + "\n").replace(str(DATA), "DATA") == (
         LM_REF / f"{name}.events.jsonl").read_text()
 
 

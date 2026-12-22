@@ -472,9 +472,10 @@ def test_cli_columns_gives_the_output_and_the_log_of_rows(tmp_path, monkeypatch)
 
         return [json.dumps(strip(e), sort_keys=True) for e in evs]
 
-    assert canonical(logs["default"]) == canonical(logs["rows"])
+    # the default (auto) is columns on regression since 2026-12-22: the same log, counters too
+    assert canonical(logs["default"]) == canonical(logs["columns"])
     assert canonical(logs["rows"]) == canonical(logs["columns"][:-1])
-    # only the option writes the counters, as the last event; the runner copies them
+    # only columns writes the counters, as the last event; the runner copies them
     runner = _sr_runner()
     assert runner.contin_eval_summary(tmp_path / "rows.jsonl") is None
     assert runner.contin_eval_summary(tmp_path / "missing.jsonl") is None
@@ -506,7 +507,9 @@ def test_the_run_summary_has_the_counters_of_the_log(tmp_path, monkeypatch):
 
 
 def test_cli_refuses_another_value():
-    with pytest.raises(ValueError, match="--contin-eval must be one of rows, columns, got cols"):
+    with pytest.raises(
+        ValueError, match="--contin-eval must be one of auto, rows, columns, got cols"
+    ):
         _run([*_REG, "--contin-eval", "cols"])
 
 
@@ -517,3 +520,166 @@ def test_cli_refuses_a_problem_that_is_not_regression(tmp_path):
     p.write_text("y,x1\n0,0\n1,1\n")
     with pytest.raises(ValueError, match="--contin-eval columns applies to regression only"):
         _run(["moses", f"-i{p}", "-uy", "-m50", "--contin-eval", "columns"])
+
+
+# ------------------------------------------- the default auto (2026-12-22, after round 24)
+
+
+def _parse(argv):
+    """`argv` (without the program name) through the parser of `moses_exec`, with the checks
+    of `problem_params.parse_options`; the parameters."""
+    import argparse
+
+    from pymoses.moses.main.demo_problems import register_demo_problems
+    from pymoses.moses.main.moses_exec import _add_demo_options
+    from pymoses.moses.main.problem import problem_manager
+    from pymoses.moses.main.problem_params import problem_params
+    from pymoses.moses.main.table_problems import ip_problem_params, register_table_problems
+
+    pmr = problem_manager()
+    ippp = ip_problem_params()
+    tpp = register_table_problems(pmr, ippp)
+    register_demo_problems(pmr)
+    pp = problem_params()
+    p = argparse.ArgumentParser(prog="moses", add_help=False)
+    for add in (pp.add_options, tpp.add_options, ippp.add_options, _add_demo_options,
+                pp.add_gomea_options):  # fmt: skip
+        add(p)
+    pp.parse_options(p.parse_args(argv))
+    return pp
+
+
+def test_the_parser_accepts_auto_rows_and_columns_and_the_default_is_auto():
+    assert contin_columns.CONTIN_EVAL_CHOICES == ("auto", "rows", "columns")
+    assert _parse(["-i", str(_TRAIN), "-uy"]).contin_eval == "auto"
+    for value in ("auto", "rows", "columns"):
+        assert _parse(["-i", str(_TRAIN), "-uy", "--contin-eval", value]).contin_eval == value
+    for value in ("cols", "", "Auto", "ROWS", "column", "none"):
+        with pytest.raises(ValueError, match="--contin-eval must be one of auto, rows, columns"):
+            _parse(["-i", str(_TRAIN), "-uy", "--contin-eval", value])
+
+
+@pytest.fixture
+def column_switch(monkeypatch):
+    """Each call of `contin_bscore.set_contin_eval_columns` (its `on` value)."""
+    calls = []
+    real = contin_bscore.set_contin_eval_columns
+
+    def spy(self, on=True):
+        calls.append(on)
+        real(self, on)
+
+    monkeypatch.setattr(contin_bscore, "set_contin_eval_columns", spy)
+    return calls
+
+
+def test_auto_selects_columns_for_table_regression(tmp_path, monkeypatch, column_switch):
+    monkeypatch.chdir(tmp_path)
+    for extra in ([], ["--contin-eval", "auto"], ["--contin-eval", "columns"]):
+        assert _run([*_REG, *extra])[0] == 0
+    assert _run([*_REG, "--contin-eval", "rows"])[0] == 0
+    assert column_switch == [True, True, True]
+
+
+def _not_regression(tmp_path):
+    """Problems where columns does not apply: demo parity, a Boolean table (`-H it` with
+    `ctruth_table_bscore`) and demo regression (`-H sr`: `contin_bscore`, not a table)."""
+    p = tmp_path / "b.csv"
+    p.write_text("y,x1\n0,0\n1,1\n")
+    return {"pa": ["moses", "-Hpa", "-k3", "-m50"],
+            "bool-table": ["moses", f"-i{p}", "-uy", "-m50"],
+            "sr": ["moses", "-Hsr", "-k2", "-m50"]}  # fmt: skip
+
+
+def test_auto_selects_rows_for_other_problems_without_an_error(
+    tmp_path, monkeypatch, column_switch
+):
+    monkeypatch.chdir(tmp_path)
+    for name, argv in _not_regression(tmp_path).items():
+        default = _run(argv)
+        assert default[0] == 0 and default[1].strip(), name
+        assert _run([*argv, "--contin-eval", "auto"]) == default, name
+        assert _run([*argv, "--contin-eval", "rows"]) == default, name
+    assert column_switch == []
+
+
+def test_explicit_columns_still_refuses_other_problems(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for argv in _not_regression(tmp_path).values():
+        with pytest.raises(ValueError, match="--contin-eval columns applies to regression only"):
+            _run([*argv, "--contin-eval", "columns"])
+
+
+def test_auto_gives_no_contin_eval_event_in_a_boolean_gomea_run(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    out, logs = {}, {}
+    for name, extra in (("default", []), ("rows", ["--contin-eval", "rows"])):
+        log = tmp_path / f"{name}.jsonl"
+        out[name] = _run(["moses", "-Hpa", "-k3", "-m200", "-a", "gomea", *extra,
+                          "--gomea-log", str(log)])  # fmt: skip
+        logs[name] = _canonical_log(log)
+    assert out["default"][0] == 0 and out["default"] == out["rows"]
+    assert logs["default"] and logs["default"] == logs["rows"]
+    assert all(json.loads(e)["type"] != "contin_eval" for e in logs["default"])
+
+
+# Regression arms for the end-to-end check of the default: the default optimizer (HC), HC with
+# absolute error, with linear scaling 1 and terms, and with LM; GOMEA with the BASE-TLS argv of
+# round 24 (configs/gomea/phase1bu/sr.json), with linear scaling off and plain, and with each
+# other --const-opt value; and the hybrid.
+_GOMEA_LTB = ["-a", "gomea", "--gomea-fos", "lt-b", "--gomea-contin", "copy",
+              "--knob-probe-baseline", "reduced"]  # fmt: skip
+_VAL = ["--const-opt-val", str(_TRAIN)]
+_E2E = {
+    "hc": [],
+    "hc-abs-err": ["--it-abs-err", "1"],
+    "hc-ls1": ["--linear-scaling", "1"],
+    "hc-ls-terms": ["--linear-scaling", "terms"],
+    "hc-lm": ["-a", "hc", "--const-opt", "lm"],
+    "gomea-base-tls": [*_TLS, "--gomea-fos", "lt-b", "--gomea-skip-inactive", "0",
+                       "--gomea-genotype-memo", "1", "--gomea-accept-complexity-ratio", "0.125"],
+    "gomea-ls0": [*_GOMEA_LTB, "--linear-scaling", "0"],
+    "gomea-ls1": [*_GOMEA_LTB, "--linear-scaling", "1"],
+    "gomea-lm": [*_GOMEA_LTB, "--linear-scaling", "terms", "--const-opt", "lm",
+                 "--const-opt-guard", "val", *_VAL],
+    "gomea-mutate": [*_GOMEA_LTB, "--const-opt", "mutate"],
+    "gomea-polish": [*_GOMEA_LTB, "--linear-scaling", "1", "--const-opt", "polish", *_VAL],
+    "hc-gomea": ["-a", "hc-gomea", "--gomea-contin", "copy", "--linear-scaling", "1"],
+}  # fmt: skip
+# the clock fields of the GOMEA log, and its path
+_LOG_CLOCK = frozenset({"linkage_s", "variation_s", "timings", "max_time", "telemetry_path"})
+
+
+def _canonical_log(path):
+    def strip(x):
+        if isinstance(x, dict):
+            return {k: strip(v) for k, v in x.items() if k not in _LOG_CLOCK}
+        if isinstance(x, list):
+            return [strip(v) for v in x]
+        return x
+
+    if not path.exists():
+        return []
+    return [json.dumps(strip(json.loads(x)), sort_keys=True) for x in path.read_text().splitlines()]
+
+
+@pytest.mark.parametrize("arm", list(_E2E))
+def test_the_default_gives_the_candidates_and_scores_of_rows(arm, tmp_path, monkeypatch):
+    """Through the real CLI: the default (auto, so columns) and `--contin-eval rows` print the
+    same final candidates with the same scores, and write the same GOMEA log, except one
+    "contin_eval" event at its end."""
+    monkeypatch.chdir(tmp_path)
+    out, logs = {}, {}
+    for name, extra in (("default", []), ("rows", ["--contin-eval", "rows"])):
+        log = tmp_path / f"{name}.jsonl"
+        out[name] = _run([*_REG, *_E2E[arm], *extra, "--gomea-log", str(log)])
+        logs[name] = _canonical_log(log)
+    assert out["default"][0] == 0 and len(out["default"][1].splitlines()) == 3
+    assert out["default"] == out["rows"]
+    if not logs["rows"]:  # HC without --const-opt writes no GOMEA log
+        assert arm in ("hc", "hc-abs-err", "hc-ls1", "hc-ls-terms") and not logs["default"]
+        return
+    assert logs["default"][:-1] == logs["rows"]
+    last = json.loads(logs["default"][-1])
+    assert last["type"] == "contin_eval" and last["inputs_continuous"] is True
+    assert last["columns"] > 0 and last["calls"] == last["columns"] + last["fallback"]

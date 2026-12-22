@@ -178,7 +178,10 @@ def test_the_hook_does_not_change_the_search(direct):
     assert _events(wh / "events.jsonl") == _events(wp / "events.jsonl")
     lines = [json.loads(x) for x in (wh / "wall.jsonl").read_text().splitlines()]
     kinds = [x["kind"] for x in lines]
-    assert kinds[:2] == ["boot", "moses_start"] and kinds[-1] == "expansion"
+    # after the last expansion, the "contin_eval" event: the default --contin-eval auto
+    # (2026-12-22) evaluates this regression by columns, and MOSES writes it after the search
+    assert kinds[:2] == ["boot", "moses_start"] and kinds[-2:] == ["expansion", "event"]
+    assert lines[-1]["type"] == "contin_eval"
     events = [json.loads(x) for x in (wh / "events.jsonl").read_text().splitlines()]
     # one line for each GOMEA event, in the same order, with its requests
     stamped = [x for x in lines if x["kind"] == "event"]
@@ -276,7 +279,10 @@ def _text(s: dict, work: Path) -> str:
 def test_without_the_key_the_runner_output_is_that_of_852bc3c(runs):
     (so, ro, wo), (sn, rn, wn) = runs["old"], runs["new"]
     assert so["status"] == sn["status"] == "ok"
-    assert _text(sn, wn) == _text(so, wo)
+    # The runner of 852bc3c has no `contin_eval` field (server round 24). The run has the
+    # "contin_eval" event: the default --contin-eval auto (2026-12-22) uses columns here.
+    assert set(sn) - set(so) == {"contin_eval"} and sn["contin_eval"]["columns"] > 0
+    assert _text({k: v for k, v in sn.items() if k != "contin_eval"}, wn) == _text(so, wo)
     for f in ("candidates.json", "stdout.txt"):
         assert (rn / f).read_bytes() == (ro / f).read_bytes(), f
     assert _events(rn / "events.jsonl") == _events(ro / "events.jsonl")

@@ -31,9 +31,13 @@ from collections.abc import Iterable, Sequence
 from pymoses.comboreduct.combo.argument import argument
 from pymoses.comboreduct.combo.vertex import builtin
 
+# The values of `--contin-eval`. `auto` (the default since 2026-12-22, after server round 24)
+# selects columns where `contin_bscore` scores a table regression problem, and rows in all
+# other cases (`table_problems._regression`).
+CONTIN_EVAL_AUTO = "auto"
 CONTIN_EVAL_ROWS = "rows"
 CONTIN_EVAL_COLUMNS = "columns"
-CONTIN_EVAL_CHOICES = (CONTIN_EVAL_ROWS, CONTIN_EVAL_COLUMNS)
+CONTIN_EVAL_CHOICES = (CONTIN_EVAL_AUTO, CONTIN_EVAL_ROWS, CONTIN_EVAL_COLUMNS)
 
 # 100 levels use 300 frames in the row interpreter, below Python's default limit of 1,000. The
 # deepest final program of server round 23 has 10 levels.

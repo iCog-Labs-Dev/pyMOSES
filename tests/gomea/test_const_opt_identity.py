@@ -25,6 +25,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 import pytest
+from contin_eval_default import without_final_contin_eval
 
 DATA = Path(__file__).resolve().parent / "data" / "const_opt_none"
 TRAIN = DATA / "train.csv"
@@ -70,7 +71,7 @@ def run_case(argv: list[str], workdir: Path) -> tuple[str, str]:
     assert rc == 0
     lines = []
     if gomea:
-        for line in log.read_text().splitlines():
+        for line in without_final_contin_eval(log.read_text().splitlines()):
             ev = {k: v for k, v in json.loads(line).items() if k not in CLOCK_KEYS}
             if "telemetry_path" in ev.get("params", {}):
                 ev["params"]["telemetry_path"] = "LOG"

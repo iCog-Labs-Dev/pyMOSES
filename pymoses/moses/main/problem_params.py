@@ -216,7 +216,7 @@ from pymoses.moses.moses.optimization.particle_swarm import ps_parameters
 from pymoses.moses.moses.types import _to_score_t, very_best_score
 from pymoses.moses.representation.build_knobs import PROBE_BASELINES
 from pymoses.moses.representation.representation import set_depth
-from pymoses.moses.scoring.contin_columns import CONTIN_EVAL_CHOICES, CONTIN_EVAL_ROWS
+from pymoses.moses.scoring.contin_columns import CONTIN_EVAL_AUTO, CONTIN_EVAL_CHOICES
 from pymoses.util.logger import logger, ostream_double
 from pymoses.util.rng import randGen
 
@@ -711,19 +711,22 @@ _PORT_OPTIONS = (
         "--const-opt-top-k or --const-opt-during). 0 = off (classic MOSES). "
         "Default 0.",
     ),
-    # NOT A PORT, server round 24 (off by default: a default run is unchanged;
-    # pymoses/moses/scoring/contin_columns.py).
+    # NOT A PORT, server round 24 (pymoses/moses/scoring/contin_columns.py). The default
+    # is auto since 2026-12-22: columns for table regression, rows in all other cases.
+    # The scores are bit-identical; `--contin-eval rows` gives the classic path.
     (
         "--contin-eval",
         "contin_eval",
         str,
-        CONTIN_EVAL_ROWS,
-        "regression (contin output) only: how the scorer evaluates a program on "
-        "the training rows: rows (classic MOSES: walk the program again for each "
-        "row) or columns (walk it one time, each node on all rows). The scores "
-        "are bit-identical. columns needs inputs that are all continuous (else "
-        "it uses the rows way), and it uses the rows way for each program with "
-        "an unusual case. Default rows.",
+        CONTIN_EVAL_AUTO,
+        "how the scorer evaluates a program on the training rows: rows (classic "
+        "MOSES: walk the program again for each row), columns (regression with "
+        "a contin output only: walk it one time, each node on all rows) or auto "
+        "(columns for table regression, -H it with a contin output; rows for "
+        "all other problems, without an error). The scores are bit-identical. "
+        "columns needs inputs that are all continuous (else it uses the rows "
+        "way), and it uses the rows way for each program with an unusual case. "
+        "Default auto.",
     ),
     # Constant tuning, server round 3 (off by default: a default run is
     # unchanged; pymoses/gomea/const_opt.py).
@@ -2071,8 +2074,8 @@ class problem_params:
             )
         self.linear_scaling = ls
         # NOT A PORT (pyMoses extension, server round 24): `--contin-eval`, read by the
-        # regression problems (`table_problems._regression`).
-        contin_eval = getattr(args, "contin_eval", CONTIN_EVAL_ROWS)
+        # regression problems (`table_problems._regression`, which also resolves auto).
+        contin_eval = getattr(args, "contin_eval", CONTIN_EVAL_AUTO)
         if contin_eval not in CONTIN_EVAL_CHOICES:
             raise ValueError(
                 f"--contin-eval must be one of {', '.join(CONTIN_EVAL_CHOICES)}, "
