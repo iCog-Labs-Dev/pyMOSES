@@ -26,6 +26,7 @@
   "clip_test_nmse": true,
   "plain_nmse": true,
   "anytime": true,
+  "order": "split-major",
   "arms": {
     "LTB-COLS": {
       "binary": ".venv/bin/moses",

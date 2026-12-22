@@ -34,7 +34,7 @@ Both arms use the BASE-TLS-100K arm of `configs/gomea/phase1bk/sr-100K.json`: ar
 
 - The argv of the two arms differs in the FOS value only. A test checks this.
 - Code: the branch `build/round25-rt`, on top of `03a6137` (`--contin-eval auto` is the default since 2026-12-22).
-- 120 runs in one manifest, so that both arms run at the same time on the same machine. If the runner can set the order: Tow first (the longest runs), and the two runs of a pair next to each other.
+- 120 runs in one manifest, so that both arms run at the same time on the same machine. The manifest key `"order": "split-major"` sets the run order: split by split (81 to 90). In each split the datasets are in name order (Air, Con, EnC, EnH, Tow, Yac). For each dataset the LTB-COLS run comes first and the RT-COLS run is next to it. Thus the two runs of a pair start next to each other.
 - Datasets: `../gomea-results/phase1f/datasets`, as rounds 16, 22 and 24. The seed of a run is its split.
 - Dow is not in this round (no Dow pair at 100,000 in round 22).
 
@@ -66,7 +66,7 @@ Both arms use the BASE-TLS-100K arm of `configs/gomea/phase1bk/sr-100K.json`: ar
 ## 7. Agent estimate (before any run)
 
 - **CPU:** LTB-COLS about 65 CPU-h (round 24 COLS, scaled to 10 splits); RT-COLS about 63 CPU-h (round 22 RT, times the round 24 column ratio of each dataset). Total about 128 CPU-h.
-- **Time:** 7 workers (8,192 MB each). About 18.5 h if the longest runs start first, plus S0 (1.6 h in round 24): about 20 h.
+- **Time:** 7 workers (8,192 MB each). About 20 h for the phase with this order (split by split; it was 18.5 h with Tow first), plus S0 (1.6 h in round 24): about 22 h.
 - **Longest run:** Tow RT took up to 32,123 s with rows in round 22. With columns, about 14,600 s. The cap is 36,000 s.
 - **Peak memory:** at most 4,668 MB in round 22 (Tow RT). The limit is 8,192 MB.
 

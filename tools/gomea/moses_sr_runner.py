@@ -44,6 +44,11 @@ A manifest (JSON) has these keys:
   dataset and split (a combo program as `-e` takes it). `expand` refuses the placeholder
   without the key, a key that is not such a mapping, and a run whose dataset and split have
   no exemplar. Without the key and the placeholder nothing changes.
+* optionally `"order": "split-major"` (server round 25, review R25-1): `main` gives the jobs to
+  the pool in the order of `--split-major`: split, then dataset (by name), then arm (by name).
+  So the runs of the arms of one dataset and split start next to each other. Without the key
+  the order is that of `expand`: dataset, then arm, then split. `expand` refuses another value
+  (also null). The key does not change the jobs or the order of `expand`.
 
 **MOSES regression setup** (Phase 1f; see `PHASE1F-PREREGISTRATION.md`). MOSES scores a
 regression candidate by raw squared error (pyMoses: of the least-squares
@@ -2337,6 +2342,34 @@ def _put_exemplar(argv: list, exemplars: dict | None, ds: str, split: int, arm: 
     return [e if str(x) == EXEMPLAR_PLACEHOLDER else x for x in argv]
 
 
+ORDERS = ("split-major",)  # server round 25 (review R25-1): the values of the key "order"
+
+
+def _split_major(job: dict) -> tuple:
+    """The sort key of `--split-major` and of the manifest key `"order": "split-major"`."""
+    return (job["seed"], job["task"], job["arm"])
+
+
+def _check_order(manifest: dict) -> str | None:
+    """Server round 25 (review R25-1): the manifest key `order`, or `None` when the key is
+    absent. Refuses a value that is not in `ORDERS` (also null)."""
+    if "order" not in manifest:
+        return None
+    order = manifest["order"]
+    if not isinstance(order, str) or order not in ORDERS:
+        raise ValueError(f"order must be one of {list(ORDERS)}, got {order!r}")
+    return order
+
+
+def order_jobs(jobs: list[dict], manifest: dict, split_major: bool = False) -> list[dict]:
+    """The jobs in the order in which `main` gives them to the pool. With `split_major` (the
+    option `--split-major`) or the manifest key `"order": "split-major"`: split, then dataset,
+    then arm. Else the order of `jobs` (that of `expand`: dataset, then arm, then split)."""
+    if split_major or _check_order(manifest) == "split-major":
+        return sorted(jobs, key=_split_major)
+    return list(jobs)
+
+
 def expand(manifest: dict, out_root: Path, repo: Path) -> list[dict]:
     ddir = (repo / manifest["datasets_dir"]).resolve()
     for arm, a in manifest["arms"].items():
@@ -2344,6 +2377,7 @@ def expand(manifest: dict, out_root: Path, repo: Path) -> list[dict]:
         _check_standalone(arm, a)  # the IT linkage study
         _check_terms_guard(arm, a)  # server round 13
         _check_profiler(arm, a)  # server round 23
+    _check_order(manifest)  # server round 25 (review R25-1); main() applies the order
     clip = manifest.get("clip_test_nmse", False)  # server round 13 (opt-in)
     if not isinstance(clip, bool):
         raise ValueError(f"clip_test_nmse must be true or false, got {clip!r}")
@@ -2489,7 +2523,8 @@ def main() -> int:
         "--split-major",
         action="store_true",
         help="schedule split by split (mixing datasets and arms in each batch) instead of "
-        "dataset by dataset, so memory-heavy runs of one dataset do not all overlap",
+        "dataset by dataset, so memory-heavy runs of one dataset do not all overlap (the "
+        "manifest key \"order\": \"split-major\" gives the same order)",
     )
     args = ap.parse_args()
     repo = Path(__file__).resolve().parents[2]
@@ -2501,8 +2536,7 @@ def main() -> int:
     if args.mem_limit_mb is not None:
         for j in jobs:
             j["mem_limit_mb"] = args.mem_limit_mb
-    if args.split_major:
-        jobs.sort(key=lambda j: (j["seed"], j["task"], j["arm"]))
+    jobs = order_jobs(jobs, manifest, args.split_major)  # server round 25 (review R25-1)
     (out_root / manifest["name"]).mkdir(parents=True, exist_ok=True)
     (out_root / manifest["name"] / "manifest.json").write_text(json.dumps(manifest, indent=2))
     done = 0

@@ -3,10 +3,11 @@ SERVER-ROUND25-PREREGISTRATION.md registers them (sections 4, 5 and 8).
 
 Phase 1bv: the round 16 BASE-TLS-100K arm (configs/gomea/phase1bk/sr-100K.json) plus
 `--contin-eval columns`: LTB-COLS (`--gomea-fos lt-b`) and RT-COLS (`--gomea-fos rt`) in one
-manifest; Tow (first), Air, Con, EnC, EnH, Yac; splits 81-90; 120 runs. The plan is S0 (pytest,
-repro), the phase (with the standard phase report), then the round 25 report. The guard
-"plan-done:round24" stops a start while round 24 is not DONE. No plan chains to round25. Fake
-runners and made-up files only: no MOSES run."""
+manifest; Tow, Air, Con, EnC, EnH, Yac; splits 81-90; 120 runs. Review R25-1: the manifest key
+"order": "split-major" makes the runner start the runs split by split, with the two runs of a
+pair next to each other. The plan is S0 (pytest, repro), the phase (with the standard phase
+report), then the round 25 report. The guard "plan-done:round24" stops a start while round 24
+is not DONE. No plan chains to round25. Fake runners and made-up files only: no MOSES run."""
 
 import json
 import os
@@ -29,7 +30,7 @@ from test_plan19 import cli  # noqa: E402  (the real pymoses CLI with every chec
 Q, R16, R22, R24 = (CONFIGS / p for p in ("phase1bv", "phase1bk", "phase1br", "phase1bu"))
 PLAN = json.loads((SERVER / "plan25.json").read_text())
 DS6 = ["Air", "Con", "EnC", "EnH", "Tow", "Yac"]
-ORDER = ["Tow", "Air", "Con", "EnC", "EnH", "Yac"]  # Tow first: the longest runs
+ORDER = ["Tow", "Air", "Con", "EnC", "EnH", "Yac"]  # the datasets of the manifest (round 16)
 SPLITS = list(range(81, 91))
 FOS = {"LTB-COLS": "lt-b", "RT-COLS": "rt"}
 N_TRAIN = {d: json.loads((REPO / "data" / "gomea-sr" / d / "splits.json").read_text())["n_train"]
@@ -52,10 +53,12 @@ def test_the_manifest_is_the_round_16_100k_manifest_with_its_own_arms():
     m, p = load(Q / "sr.json"), load(R16 / "sr-100K.json")
     assert m["name"] == "phase1bv-sr"
     assert m["datasets"] == ORDER and sorted(m["datasets"]) == DS6 and m["splits"] == SPLITS
-    # every manifest key but the name and the arms is round 16's (the datasets in its order)
-    own = ("name", "arms")
+    # every manifest key but the name, the arms and the order (review R25-1) is round 16's (the
+    # datasets in its order)
+    own = ("name", "arms", "order")
     assert {k: v for k, v in m.items() if k not in own} \
         == {k: v for k, v in p.items() if k not in own}
+    assert m["order"] == "split-major" and "order" not in p
     assert m["datasets_dir"] == "../gomea-results/phase1f/datasets"
     assert m["mem_limit_mb"] == 8192 and m["wall_cap_s"] == 36000
     assert m["anytime"] is m["clip_test_nmse"] is m["plain_nmse"] is True
@@ -116,14 +119,27 @@ def test_the_120_jobs_equal_the_jobs_of_rounds_16_and_22_but_the_option():
             assert [(x, y) for x, y in zip(a, b, strict=True) if x != y] == [("lt-b", "rt")]
 
 
-def test_the_run_order_is_dataset_arm_split_with_tow_first():
-    """The runner keeps the order of expand() (phase_run.sh gives no --split-major): Tow first;
-    the 10 LTB-COLS runs of a dataset come before its 10 RT-COLS runs."""
-    jobs = runner.expand(load(Q / "sr.json"), Path("/o"), REPO)
+def test_the_run_order_is_split_dataset_arm_with_the_two_runs_of_a_pair_next_to_each_other():
+    """Review R25-1: the manifest key "order": "split-major" makes main() give the jobs to the
+    pool split by split (the order of --split-major, which phase_run.sh does not give): in each
+    split the datasets by name, and for each dataset LTB-COLS, then RT-COLS. expand() keeps its
+    order (dataset, arm, split); main() applies the key with order_jobs()."""
+    m = load(Q / "sr.json")
+    jobs = runner.expand(m, Path("/o"), REPO)
     assert [(j["task"], j["arm"], j["seed"]) for j in jobs] \
         == [(d, a, s) for d in ORDER for a in FOS for s in SPLITS]
-    assert {j["task"] for j in jobs[:20]} == {"Tow"}
+    run = runner.order_jobs(jobs, m)
+    assert [(j["task"], j["arm"], j["seed"]) for j in run] \
+        == [(d, a, s) for s in SPLITS for d in DS6 for a in FOS]
+    for a, b in zip(run[::2], run[1::2], strict=True):
+        assert (a["task"], a["seed"]) == (b["task"], b["seed"])
+        assert (a["arm"], b["arm"]) == ("LTB-COLS", "RT-COLS")
+    assert [j["task"] for j in run[:12]] == [d for d in DS6 for _ in FOS]
+    assert {j["seed"] for j in run[:12]} == {81}
     assert "--split-major" not in (REPO / "tools" / "gomea" / "phase_run.sh").read_text()
+    src = (REPO / "tools" / "gomea" / "moses_sr_runner.py").read_text()
+    assert "jobs = order_jobs(jobs, manifest, args.split_major)" in src
+    assert "pool.imap_unordered(_run_one, jobs)" in src
 
 
 @pytest.mark.parametrize("ds", DS6)
@@ -193,7 +209,8 @@ def test_the_plan_is_s0_the_phase_and_the_report():
                  "record": "{state}/round25-report/verdict.json"}
     d = PLAN["description"]
     assert d.startswith("DRAFT: SERVER-ROUND25-PREREGISTRATION.md (the user has not approved")
-    assert "120 MOSES runs" in d and "about 128 CPU-h" in d and "about 20 h" in d
+    assert "120 MOSES runs" in d and "about 128 CPU-h" in d and "about 22 h" in d
+    assert "split-major" in d and "first: the longest runs" not in d  # review R25-1
     assert "{state}/pytest-tmp" in d and "spec.json" in d
 
 

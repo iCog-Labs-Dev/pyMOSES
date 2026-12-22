@@ -2605,7 +2605,7 @@ and 36,000 s each). The phase step also runs the standard phase report with
 report step runs `tools/gomea/round25_rt_report.py`, into
 `../gomea-results/server-run25/round25-report/`. The plan is **round25**
 (`tools/server/plan25.json`). Its state is in `../gomea-results/server-run25/`. Agent estimate
-(before any run): about 128 CPU-h, about 20 h with S0 (7 runs at a time).
+(before any run): about 128 CPU-h, about 22 h with S0 (7 runs at a time).
 
 * **S0:** pytest and the repro check. S0 pytest keeps its temporary files in
   `../gomea-results/server-run25/pytest-tmp/` on the results volume, because the server `/tmp`
@@ -2613,9 +2613,11 @@ report step runs `tools/gomea/round25_rt_report.py`, into
   runs of the repro check use columns (the default). They must still match the recorded values.
   A mismatch is flagged, and the round continues.
 * **The guard:** `plan25.json` has `"requires": ["plan-done:round24"]`. No plan chains to it.
-* **The run order:** the runner starts the runs in the order of the manifest: dataset, then arm,
-  then split. Tow is first (the longest runs). The two runs of a pair are not next to each other:
-  the 10 LTB-COLS runs of a dataset come before its 10 RT-COLS runs.
+* **The run order:** the manifest key `"order": "split-major"` (review R25-1) makes the runner
+  start the runs split by split: split 81, then split 82, and so on. In each split the datasets
+  are in name order (Air, Con, EnC, EnH, Tow, Yac). For each dataset the LTB-COLS run comes
+  first and the RT-COLS run is next to it. Thus the two runs of a pair start next to each other.
+  Tow is no longer first.
 
 **One-time server steps before the round:**
 

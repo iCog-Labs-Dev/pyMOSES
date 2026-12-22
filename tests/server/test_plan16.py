@@ -407,11 +407,13 @@ def test_the_100k_arms_moved_and_no_job_changed_but_its_memory_limit(prefix):
 
 def test_the_runner_starts_the_jobs_in_the_order_of_the_manifest_so_tow_comes_first():
     """moses_sr_runner.py gives the jobs to Pool.imap_unordered (chunk size 1) in the order of
-    expand(): dataset, then arm, then split. phase_run.sh does not ask for --split-major (the
-    only other order). So the 30 Tow runs of sr-100K.json (the longest runs) start first."""
+    expand(): dataset, then arm, then split. phase_run.sh does not ask for --split-major, and
+    sr-100K.json has no key "order" (server round 25): the only other order. So the 30 Tow
+    runs of sr-100K.json (the longest runs) start first."""
     src = (REPO / "tools" / "gomea" / "moses_sr_runner.py").read_text()
     assert "pool.imap_unordered(_run_one, jobs)" in src
     assert "--split-major" not in (REPO / "tools" / "gomea" / "phase_run.sh").read_text()
+    assert "order" not in load(CONFIGS / "phase1bk" / "sr-100K.json")
     jobs = runner.expand(load(CONFIGS / "phase1bk" / "sr-100K.json"), Path("/o"), REPO)
     assert [j["task"] for j in jobs[:30]] == ["Tow"] * 30
     assert {j["arm"] for j in jobs[:30]} == set(K100)
