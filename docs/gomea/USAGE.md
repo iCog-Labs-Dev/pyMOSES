@@ -143,7 +143,7 @@ to, so an invalid value is always rejected.
 | `--reserve-empty-every K` | `0` (off) | Port-only, any optimizer: every K-th expansion picks its exemplar only among the programs descending from an initial exemplar that is the empty program (`+`/`and`), falling back to the normal choice when none is selectable. See [Reserved expansions for the empty program](#reserved-expansions-for-the-empty-program---reserve-empty-every). |
 | `--exemplar-selection {boltzmann,lexicase}` | `boltzmann` | Port-only (server round 13, arm BASE-LEX, backlog A4), regression only (`-H it`, a contin target scored by `contin_bscore`), any optimizer. `boltzmann` is classic MOSES. `lexicase` selects the next exemplar by epsilon-lexicase on the per-row training errors (`-` the behavioural score, after linear scaling): the pool is the candidates that the Boltzmann rule may select (finite penalized score, the revisit rule); the rows in a random order from the run RNG; on each row, epsilon = the median absolute deviation of the whole pool's errors, and the candidates within (lowest error of the remaining ones) + epsilon stay; it stops at one candidate or after the last row, then picks one of the remaining ones at random. It ignores the complexity penalty. The `size() == 1` shortcut and the visit count are as for `boltzmann`. The merge keeps the behavioural scores of the metapopulation (the recompute of `keep_bscore`); these scorer calls are not evaluations. The GOMEA log ends with one "lexicase" event (`n_cases`, `selections`, `cases_used_mean`, `cases_used_max`, `pool_size_mean`, `bscore_recomputes`, `bscore_recompute_cpu_s`); the runner copies it to the summary as `lexicase`. Code: `pymoses/moses/metapopulation/lexicase.py`. |
 | `--linear-scaling {0,1,terms}` | `0` (off) | Port-only, regression only (squared error), any optimizer: `1` scores each program `f` on `a + b·f`, the least-squares fit of `f` to the training target. See [Linear scaling](#linear-scaling---linear-scaling). `terms` (server round 12, T2.2; with `--const-opt none`, and since server round 13 also `lm`, see the next rows) splits `f` at a top-level `+` into terms `t_i` (else one term) and scores `w_0 + Σ w_i·t_i`, fitted by least squares on the training rows (`least_squares.fit_terms` in `pymoses/moses/scoring/`). A program with one term, a numeric or constant term, collinear terms (a pivot ≤ 1e-12 on the unit-diagonal Gram matrix of the centred terms; for two terms 1 − r² ≤ 1e-12), a term output that is not finite, or a term that cannot be evaluated gets the `1` score. `tools/gomea/sr_eval.py --terms` refits the weights on the training split by the same rule; the runner does that for an arm with `--linear-scaling terms` and records `terms` (`n_terms`, `fallback`, `reason`, `weights`) in the summary. |
-| `--contin-eval {rows,columns}` | `rows` | Port-only (server round 24), regression only (a contin target scored by `contin_bscore`), any optimizer. How the scorer evaluates a program on the training rows: `rows` walks the program again for each row (classic MOSES), `columns` walks it one time and evaluates each node on all rows. The scores are bit-identical. See [Column evaluation](#column-evaluation---contin-eval). |
+| `--contin-eval {auto,rows,columns}` | `auto` | Port-only (server round 24), any optimizer. How the scorer evaluates a program on the training rows: `rows` walks the program again for each row (classic MOSES), `columns` walks it one time and evaluates each node on all rows (regression only: a contin target scored by `contin_bscore`; any other problem refuses it). `auto` uses `columns` for table regression (`-H it` with a contin target) and `rows` for all other problems, without an error. The scores are bit-identical. `--contin-eval rows` gives the old path. See [Column evaluation](#column-evaluation---contin-eval). |
 | `--const-opt {none,lm,mutate,polish}` | `none` | Regression with `-a gomea` or `-a hc-gomea` only: tune numeric constants (server round 3). `lm`: Levenberg-Marquardt on each deme's best program; `mutate`: Gaussian coefficient mutation after each GOM step (needs `--gomea-contin copy`); `polish`: LM once on the final best program (needs `--const-opt-val`). Every pass over the training rows counts as one evaluation. See [Constant tuning](#constant-tuning---const-opt). |
 | `--const-opt-val FILE` | none | With `--const-opt polish` or `--const-opt-guard val` only: the validation table (the training columns, target `y`). `tools/gomea/moses_sr_runner.py` writes and passes it (`val_scaled.csv`). |
 | `--const-opt-guard {none,val}` | `none` | With `--const-opt lm` only (server round 5). `val`: the tuned constants replace the old ones only if the training error is lower and the validation NMSE is not worse. Needs `--const-opt-val`. See [Constant tuning](#constant-tuning---const-opt). |
@@ -358,27 +358,39 @@ set_linear_scaling` and `linear_scaling` in `pymoses/moses/scoring/bscores.py`.
 
 ## Column evaluation (`--contin-eval`)
 
-Port-only and opt-in (server round 24, `SERVER-ROUND24-PREREGISTRATION.md`; code in
-`pymoses/moses/scoring/contin_columns.py`). With the default `rows` nothing changes. The option
-changes the CPU time, not the search: each score is bit-identical.
+Port-only (server round 24, `SERVER-ROUND24-PREREGISTRATION.md`; code in
+`pymoses/moses/scoring/contin_columns.py`). The option changes the CPU time, not the search: each
+score is bit-identical. The default is `auto` since 2026-12-22 (it was `rows` before). Server
+round 24 found the same events and summary fields with rows and with columns on 12 of 12 pairs,
+and a CPU ratio columns / rows of 0.60.
 
-With `--contin-eval columns` the scorer (`contin_bscore`) evaluates a program one node at a time.
+* **`auto`** (the default). Columns where `contin_bscore` scores a table regression problem
+  (`-H it` on a table with a contin output), that is, where `columns` applies. Rows for all other
+  problems (Boolean tables and the demo problems, `-H sr` included), without an error or a
+  warning.
+* **`rows`.** The classic path: the row interpreter for each program. Use `--contin-eval rows` to
+  get the old path, for example to compare with a run before the new default.
+* **`columns`.** Columns, as `auto` on regression. A problem where it does not apply refuses it.
+
+With columns the scorer (`contin_bscore`) evaluates a program one node at a time.
 Each node gives one list with a value for each training row. The three ways to score use it: the
 plain score, `--linear-scaling 1` and `--linear-scaling terms`. LM (`--const-opt lm`) and
 `tools/gomea/sr_eval.py` keep the row interpreter.
 
 * **Scope.** Regression only (`-H it` on a table with a contin output); any other problem refuses
-  it. It has an effect only when all inputs are continuous. With a Boolean input, each program
-  uses the row interpreter.
+  `columns` and gets rows from `auto`. Columns have an effect only when all inputs are continuous.
+  With a Boolean input, each program uses the row interpreter.
 * **Fallback.** An unusual case gives the program to the row interpreter, so its result or its
   error is that of `rows`. The cases: a division by zero, a result that is not finite in `/`,
   `log` or `exp`, `sin` of an infinite value, a number that is not finite, `rand`, an operator
   with an unusual number of children, an argument out of range, a program deeper than 100 levels,
   and each vertex that is not `+ * / log exp sin`, a number or an argument.
-* **Counters.** With `--gomea-log`, the log ends with one "contin_eval" event: the scorer calls
-  (`calls`), the calls with columns only (`columns`), the calls with a fallback (`fallback`) and
-  the fallbacks by cause (`causes`). `tools/gomea/moses_sr_runner.py` copies it into the run
-  summary as `contin_eval`.
+* **Counters.** With columns (`auto` on regression, or `columns`) and `--gomea-log`, the log ends
+  with one "contin_eval" event: the scorer calls (`calls`), the calls with columns only
+  (`columns`), the calls with a fallback (`fallback`) and the fallbacks by cause (`causes`).
+  `tools/gomea/moses_sr_runner.py` copies it into the run summary as `contin_eval`. With rows
+  there is no such event and no such field. So a default regression run has this event and
+  field, and a run before 2026-12-22 does not.
 
 ## Constant tuning (`--const-opt`)
 

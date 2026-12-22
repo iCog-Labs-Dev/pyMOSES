@@ -124,3 +124,22 @@ Pooled ratio: about 0.60. Time: about 40 CPU-h (the CPU times of round 23). With
 - **It translates:** the method (evaluate each node on the full column, walk the tree one time). It depends on no Python feature. metta-moses already does it for Boolean programs (`scoring/fitness.metta` at `e86219ca`: `rewriteTree`, `evalSubtree`, `zipWithN`). A continuous version needs the operators of section 3 and the same rules for zero and for errors.
 - **It does not translate:** the ratio of 15-21x. That ratio is the cost of the Python tree walk for each row. In PeTTa, `zipWithN` still reduces one clause for each row. We have no speed measurement of the MeTTa scorer.
 - **Different choice:** the MeTTa scorer also caches each sub-term (`lib_memo`). Here the cache is not necessary, because the column operation is cheap.
+
+## 10. Result and decision
+
+Server round 24 ran all 24 runs (12 ROWS/COLS pairs, BASE-TLS argv, 100,000 evaluations).
+
+| Check (section 6) | Result |
+|---|---|
+| Identity | 12 of 12 pairs identical: all events and all summary fields except the times |
+| CPU ratio COLS / ROWS, pooled (geometric mean of 12 pairs) | 0.601 |
+| CPU ratio by dataset (arithmetic mean of 2 splits) | Air 0.513, Con 0.612, EnC 0.660, EnH 0.649, Tow 0.454, Yac 0.772 |
+| Fallback | 0.0-0.8 % of the scorer calls; almost all are division by zero |
+| Peak memory | the same in the two arms, within 45 MB |
+| Free check | ROWS is the same as round 23 on 12 of 12 runs |
+
+All the conditions of the adoption proposal (section 6, item 3) are true.
+
+**Decision.** The agent proposed `columns` as the default for regression. The user approved it on 2026-12-22. The option now has the values `{auto, rows, columns}` and the default `auto`: columns for table regression (`contin_bscore`), rows for all other problems. `--contin-eval rows` gives the old path. A default regression run with `--gomea-log` now writes the "contin_eval" event, and the runner summary has the `contin_eval` field. See `docs/gomea/USAGE.md`, section "Column evaluation".
+
+**Origin of the idea:** agent (the profile of round 23).
