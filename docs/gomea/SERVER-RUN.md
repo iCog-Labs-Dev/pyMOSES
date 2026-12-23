@@ -2683,10 +2683,9 @@ paths changes before the push, set their `commit` to the new code commit.
 `tail -f ../gomea-results/server-run25/run.log`. After a stop, `start.sh --plan round25` goes on
 from the first step that is not done; runs with a `summary.json` do not run again.
 
-## Round 26 (DRAFT: the user has not approved the run yet; started by hand)
+## Round 26 (approved by the user; started by hand)
 
-Status: DRAFT. Do not start the round before the user approves
-`SERVER-ROUND26-PREREGISTRATION.md`.
+Status: approved by the user on 2026-12-23 (`SERVER-ROUND26-PREREGISTRATION.md`).
 
 The round (`SERVER-ROUND26-PREREGISTRATION.md`) compares the exact memo of standalone reductions
 (`--reduct-memo on`) with no memo (`--reduct-memo off`). Both arms use `--contin-eval columns`.

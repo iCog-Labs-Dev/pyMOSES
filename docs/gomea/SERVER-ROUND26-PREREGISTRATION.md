@@ -1,6 +1,6 @@
 # Server round 26: an exact memo of standalone reductions (phase 1bw)
 
-Status: DRAFT (agent, 2026-12-22). The user asked to continue the reduct work on 2026-12-22, and only with a method that the MeTTa version can reuse.
+Status: approved by the user (2026-12-23: "yes, approve round 26 and push it"), before any run. The user asked to continue the reduct work on 2026-12-22, and only with a method that the MeTTa version can reuse.
 
 ## 1. Why
 
