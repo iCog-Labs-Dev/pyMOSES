@@ -1,0 +1,93 @@
+{
+  "phase": "1bx",
+  "metrics": {
+    "Air": "cpu_s",
+    "Con": "cpu_s",
+    "EnC": "cpu_s",
+    "EnH": "cpu_s",
+    "Tow": "cpu_s",
+    "Yac": "cpu_s"
+  },
+  "primary": [],
+  "extend": false,
+  "pooled_problems": [
+    "Air",
+    "Con",
+    "EnC",
+    "EnH",
+    "Tow",
+    "Yac"
+  ],
+  "contrast_families": [
+    {
+      "name": "P",
+      "role": "primary",
+      "contrasts": [
+        [
+          "np-vs-rt-cpu",
+          "NP-COLS",
+          "RT-COLS",
+          "cpu_s"
+        ]
+      ]
+    },
+    {
+      "name": "S",
+      "role": "secondary",
+      "contrasts": [
+        [
+          "np-vs-rt-test",
+          "NP-COLS",
+          "RT-COLS",
+          "test_nmse"
+        ],
+        [
+          "np-vs-rt-train",
+          "NP-COLS",
+          "RT-COLS",
+          "train_nmse"
+        ],
+        [
+          "np-vs-rt-size",
+          "NP-COLS",
+          "RT-COLS",
+          "program_size"
+        ]
+      ]
+    },
+    {
+      "name": "D",
+      "role": "descriptive",
+      "per_dataset": true,
+      "contrasts": [
+        [
+          "np-vs-rt-cpu",
+          "NP-COLS",
+          "RT-COLS",
+          "cpu_s"
+        ],
+        [
+          "np-vs-rt-test",
+          "NP-COLS",
+          "RT-COLS",
+          "test_nmse"
+        ],
+        [
+          "np-vs-rt-train",
+          "NP-COLS",
+          "RT-COLS",
+          "train_nmse"
+        ],
+        [
+          "np-vs-rt-size",
+          "NP-COLS",
+          "RT-COLS",
+          "program_size"
+        ]
+      ]
+    }
+  ],
+  "deme_table": true,
+  "size_terms": true,
+  "run_table": true
+}
