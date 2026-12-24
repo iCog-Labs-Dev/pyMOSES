@@ -82,3 +82,24 @@ Both arms use the BASE-TLS-100K arm of `configs/gomea/phase1bk/sr-100K.json`: ar
 
 - The FOS choice is part of GOMEA. It does not depend on the domain or on Python.
 - The CPU result does not transfer as a number. In MeTTa the cost of each part is different.
+
+## 10. Result and decision
+
+Server round 25 ran all 120 runs (60 LTB-COLS/RT-COLS pairs, no failed run). The phase took 19.67 h; the round 20.9 h. The 12 report files were made again on the local machine and are byte-identical.
+
+| Contrast (A = RT-COLS, B = LTB-COLS) | Ratio | Verdict |
+|---|---|---|
+| P: CPU | 0.812 (median); geometric mean 0.827, 95 % bootstrap interval 0.770-0.889; RT lower in 48 of 60 pairs | A better |
+| S: test NMSE | 1.007 | tie |
+| S: training NMSE | 0.990 | tie |
+| S: program size | 1.000 | tie |
+
+- Total CPU: 67.6 h LTB-COLS, 59.4 h RT-COLS (0.879).
+- CPU ratio by dataset (geometric mean of 10 pairs): Air 0.750, Con 0.819, EnC 0.712, EnH 0.778, Tow 0.980, Yac 0.961.
+- Descriptive, no verdict: RT had a higher test NMSE on Air (ratio 1.08, 9 of 10 pairs) with smaller programs (0.78), and on Yac (1.26) with larger programs (1.35).
+- Mechanism (descriptive): the linkage step of LT-B used about 5 s per run (0.1 % of the CPU). RT made fewer demes (median 4 against 6). An RT deme that ended by itself used about 1.41 times the evaluations of an LT-B deme (51 of 60 pairs).
+- Free checks: RT-COLS gave the same program as round 22 RT on 60 of 60 runs (CPU 0.587 of round 22). LTB-COLS gave the same program as round 24 COLS on 12 of 12 runs (CPU ratio 1.003).
+
+The outcome is row 1 of section 5: RT as the FOS of BASE-TLS.
+
+**Decision.** Not yet. Node-proximity linkage (TLS-NP, rounds 12-13) gave about the same CPU gain (0.82-0.84) with the same quality. The user chose to compare RT and NP directly first, in server round 27 (2026-12-23, option 2 of the agent). See `SERVER-ROUND27-PREREGISTRATION.md`.
