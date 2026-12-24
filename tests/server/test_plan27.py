@@ -215,7 +215,7 @@ def test_the_plan_is_s0_the_phase_and_the_report():
                           "--results", "{results}", "--out", "{state}/round27-report"],
                  "record": "{state}/round27-report/verdict.json"}
     d = PLAN["description"]
-    assert d.startswith("DRAFT: SERVER-ROUND27-PREREGISTRATION.md (the user has not approved")
+    assert d.startswith("SERVER-ROUND27-PREREGISTRATION.md (approved)")
     assert "120 MOSES runs" in d and "about 116 CPU-h" in d and "about 19-20 h" in d
     assert "split-major" in d and "{state}/pytest-tmp" in d and "spec.json" in d
     assert "evaluations per deme" in d
@@ -274,7 +274,7 @@ def test_the_plan_name_resolves_and_no_plan_chains_to_it():
 def test_server_run_has_the_steps_of_the_round():
     t = (REPO / "docs" / "gomea" / "SERVER-RUN.md").read_text()
     sec = t[t.index("\n## Round 27"):]
-    assert sec.startswith("\n## Round 27 (DRAFT")
+    assert sec.startswith("\n## Round 27 (approved by the user")
     for cmd in ("bash tools/server/status.sh --plan round26", "git checkout build/round27",
                 "bash tools/server/setup.sh", "bash tools/server/uninstall_autostart.sh",
                 "bash tools/server/start.sh --plan round27",

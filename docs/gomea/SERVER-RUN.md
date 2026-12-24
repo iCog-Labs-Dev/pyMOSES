@@ -2771,10 +2771,10 @@ the new code commit.
 `tail -f ../gomea-results/server-run26/run.log`. After a stop, `start.sh --plan round26` goes on
 from the first step that is not done; runs with a `summary.json` do not run again.
 
-## Round 27 (DRAFT: the user has not approved the run yet; started by hand)
+## Round 27 (approved by the user; started by hand)
 
-Status: DRAFT. Do not start the round before the user approves
-`SERVER-ROUND27-PREREGISTRATION.md`.
+Status: approved by the user on 2026-12-24 (`SERVER-ROUND27-PREREGISTRATION.md`), with the fix of
+review finding R27-1.
 
 The round (`SERVER-ROUND27-PREREGISTRATION.md`) compares NP (`--gomea-fos np`) with RT
 (`--gomea-fos rt`) in BASE-TLS. Both arms use `--contin-eval columns`. The primary contrast is

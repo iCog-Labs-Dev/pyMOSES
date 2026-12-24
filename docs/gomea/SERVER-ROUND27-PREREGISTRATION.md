@@ -1,6 +1,6 @@
 # Server round 27: NP against RT in BASE-TLS, both with columns, with the deme size (phase 1bx)
 
-Status: DRAFT (agent, 2026-12-24). The user chose this round on 2026-12-23 (option 2: "compare RT and NP directly") and added: "I want us to actually measure the deme size as well not only the cpu time and the other metrices we have been using so far."
+Status: approved by the user (2026-12-24: "yes, fix R27-1 and push round 27"), with the fix of review finding R27-1 (a restarted run takes its evaluations per deme from the last attempt), before any run. The user chose this round on 2026-12-23 (option 2: "compare RT and NP directly") and added: "I want us to actually measure the deme size as well not only the cpu time and the other metrices we have been using so far."
 
 ## 1. Why
 
@@ -47,7 +47,7 @@ Both arms use the argv of round 25 (the BASE-TLS-100K arm of `configs/gomea/phas
 - **Primary P (one contrast):** CPU (`cpu_s`).
 - **Secondary S (Holm across 3):** test NMSE, training NMSE, program size (the node count plus `n_terms`). S cannot change the P verdict.
 - **Deme family M (one contrast, its own Holm):** evaluations per deme. The words are "A larger" (Holm p < 0.025 and a ratio >= 1.111), "A smaller" (Holm p < 0.025 and a ratio <= 0.9), else "tie". M has no part in the decision. It explains the CPU result.
-  - **Evaluations per deme of a run:** the arithmetic mean of the evaluations of the demes that end on their own. The evaluations of deme i are `summary.demes.requests[i]` (equal to `requests` in the ledger of the "end" event of that deme). A deme ends on its own when the `termination_reason` of its "end" event is not `global_budget`.
+  - **Evaluations per deme of a run:** the arithmetic mean of the evaluations of the demes that end on their own. The evaluations of deme i are `requests` in the ledger of the i-th "end" event with evaluations of the last attempt of the log (review R27-1). For a run with one attempt they must equal `summary.demes.requests[i]`; a mismatch gives no value, and the report lists it. A run that the server started again has the events of each attempt in its log, and `summary.demes` counts the demes of all attempts; such a run takes its values from the last attempt (as its CPU and final program), and the report counts it as restarted. A deme ends on its own when the `termination_reason` of its "end" event is not `global_budget`.
   - The last deme, stopped by the global budget, is left out, because the budget cuts its size.
   - If no deme of a run ends on its own, the run value is the evaluations of its one deme (a lower bound). The report counts these runs. In round 25 each run had at least one deme that ended on its own.
   - A pair with a failed run is left out of M. The report counts these pairs.
