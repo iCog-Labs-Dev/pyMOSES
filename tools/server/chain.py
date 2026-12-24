@@ -63,6 +63,7 @@ PLAN_FILES = {
     "round24": "plan24.json",
     "round25": "plan25.json",
     "round26": "plan26.json",
+    "round27": "plan27.json",
 }
 
 

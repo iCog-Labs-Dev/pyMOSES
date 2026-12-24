@@ -2770,3 +2770,99 @@ the new code commit.
 **Following and stopping:** `status.sh`, `stop.sh` and `start.sh` with `--plan round26`;
 `tail -f ../gomea-results/server-run26/run.log`. After a stop, `start.sh --plan round26` goes on
 from the first step that is not done; runs with a `summary.json` do not run again.
+
+## Round 27 (DRAFT: the user has not approved the run yet; started by hand)
+
+Status: DRAFT. Do not start the round before the user approves
+`SERVER-ROUND27-PREREGISTRATION.md`.
+
+The round (`SERVER-ROUND27-PREREGISTRATION.md`) compares NP (`--gomea-fos np`) with RT
+(`--gomea-fos rt`) in BASE-TLS. Both arms use `--contin-eval columns`. The primary contrast is
+the CPU. The evaluations per deme (the deme size) have a family of their own (M). One phase, 1bx
+(`configs/gomea/phase1bx`: BASE-TLS at 100K, the arms NP-COLS and RT-COLS in one manifest, Tow,
+Air, Con, EnC, EnH and Yac, splits 81-90; 120 MOSES runs, 8,192 MB and 36,000 s each). RT-COLS
+has the argv of round 25 RT-COLS. NP-COLS differs only in the FOS value. The phase step also
+runs the standard phase report with `configs/gomea/phase1bx/spec.json`, into
+`../gomea-results/phase1bx/report-stage1/`. Then the report step runs
+`tools/gomea/round27_np_report.py`, into `../gomea-results/server-run27/round27-report/`. The
+plan is **round27** (`tools/server/plan27.json`). Its state is in
+`../gomea-results/server-run27/`. Agent estimate (before any run): about 116 CPU-h, about
+19-20 h with S0 (7 runs at a time).
+
+* **S0:** pytest and the repro check. S0 pytest keeps its temporary files in
+  `../gomea-results/server-run27/pytest-tmp/` on the results volume, because the server `/tmp`
+  is only 1 GB. The orchestrator deletes that folder after S0.
+* **The guard:** `plan27.json` has `"requires": ["plan-done:round26"]`. No plan chains to it.
+* **The run order:** the manifest key `"order": "split-major"` (as rounds 25 and 26) makes the
+  runner start the runs split by split: split 81, then split 82, and so on. In each split the
+  datasets are in name order (Air, Con, EnC, EnH, Tow, Yac). For each dataset the NP-COLS run
+  comes first and the RT-COLS run is next to it. Thus the two runs of a pair start next to each
+  other.
+* **The deme size:** the report gives the evaluations per deme of each run: the mean of the
+  evaluations of the demes that end on their own (the last deme, which the global budget stops,
+  is left out). It checks that `demes.requests` in each `summary.json` agrees with the "end"
+  events of `events.jsonl`.
+
+**One-time server steps before the round:**
+
+1. Make sure that round 26 ended:
+
+       bash tools/server/status.sh --plan round26
+
+   It must show `DONE`.
+2. Clear the old pytest folders:
+
+       rm -rf /tmp/pytest-of-jovyan
+
+3. Check the free space:
+
+       df -h ../gomea-results
+
+   The volume of `../gomea-results` must have at least 10 GB free. There is no minimum for
+   `/tmp`. If the space is not sufficient, free space first (old bundles, old pytest folders). Do
+   not delete results of earlier rounds that are not in a bundle on the local machine.
+4. Get the branch. The server is on `build/round26`:
+
+       git fetch
+       git checkout build/round27
+       git pull --ff-only
+
+5. Run the set-up again:
+
+       bash tools/server/setup.sh
+
+   It must end with `SETUP OK`.
+6. Check for old state:
+
+       ls -d ../gomea-results/server-run27
+
+   It must show "No such file or directory". If it exists, move it aside. Never delete it:
+
+       ts=$(date +%s); [ -e ../gomea-results/server-run27 ] && mv ../gomea-results/server-run27 ../gomea-results/server-run27.old-$ts
+
+7. Remove the autostart block of round 26:
+
+       bash tools/server/uninstall_autostart.sh
+
+8. Start the round by hand:
+
+       bash tools/server/start.sh --plan round27
+
+9. Install the autostart for round 27:
+
+       bash tools/server/install_autostart.sh --plan round27
+
+   After a pod restart it resumes round 27 when it is not `DONE`.
+
+That is all. Do not run a separate smoke test on the server. Keep the round 25 results
+(`../gomea-results/phase1bv/`) on the server: the free checks of the report compare RT-COLS with
+round 25 RT-COLS and NP-COLS with round 25 LTB-COLS. Without them the report gives "not
+available" for these checks. **Bring back the final bundle of `server-run27/`.**
+
+**S0 and the Boolean manifests:** this round does not change `pymoses`, `benchmarks` or
+`pyproject.toml`, so the 15 Boolean manifests keep the code commit `8335046`. If one of these
+paths changes before the push, set their `commit` to the new code commit.
+
+**Following and stopping:** `status.sh`, `stop.sh` and `start.sh` with `--plan round27`;
+`tail -f ../gomea-results/server-run27/run.log`. After a stop, `start.sh --plan round27` goes on
+from the first step that is not done; runs with a `summary.json` do not run again.

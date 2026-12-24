@@ -1,0 +1,41 @@
+{
+  "name": "server-round27-2026-12",
+  "description": "DRAFT: SERVER-ROUND27-PREREGISTRATION.md (the user has not approved it yet), phase 1bx: NP (node-proximity FOS) against RT (random tree FOS) in BASE-TLS, both with --contin-eval columns; the primary contrast is the CPU, and the evaluations per deme have a family of their own (M). S0 (pytest with its temporary files in {state}/pytest-tmp on the results volume, not in /tmp (the server /tmp is 1 GB; the folder is deleted after S0), and repro), then phase 1bx (configs/gomea/phase1bx/sr.json, one manifest: RT-COLS, the RT-COLS arm of round 25 (the round 16 BASE-TLS-100K arm of phase1bk/sr-100K.json with --gomea-fos rt plus --contin-eval columns), and NP-COLS, the same argv with --gomea-fos np, on Air, Con, EnC, EnH, Tow and Yac, splits 81-90 (the manifest key \"order\": \"split-major\": split by split, the datasets in name order, the two runs of a pair next to each other); 120 MOSES runs, 8,192 MB and 36,000 s each; the standard phase report with configs/gomea/phase1bx/spec.json: P (CPU), S (test NMSE, training NMSE, program size) and D (per dataset)), then the report (tools/gomea/round27_np_report.py: the deme family M (evaluations per deme), the geometric mean of the CPU ratio with its bootstrap interval, the five metrics per dataset, demes, generations, linkage time, peak memory, the train-test gap, the free checks against round 25 and the outcome row of section 5). The guard plan-done:round26 stops a start while round 26 is not DONE. No plan chains to this plan: the user starts it by hand. The phase needs the 6 datasets with splits 81-90 and 10 GB free on the volume of ../gomea-results. Agent estimate (before any run): about 116 CPU-h, about 19-20 h with S0.",
+  "state_dir": "server-run27",
+  "requires": [
+    "plan-done:round26"
+  ],
+  "steps": [
+    {
+      "id": "S0",
+      "type": "check",
+      "pytest": {
+        "tmp_in_state": true
+      },
+      "repro": {}
+    },
+    {
+      "id": "phase1bx",
+      "type": "phase",
+      "phase": "phase1bx",
+      "requires": [
+        "datasets:Air,Con,EnC,EnH,Tow,Yac:81-90",
+        "disk-free:results=10"
+      ],
+      "per_run_mb": 8192
+    },
+    {
+      "id": "report",
+      "type": "choice",
+      "argv": [
+        ".venv/bin/python",
+        "tools/gomea/round27_np_report.py",
+        "--results",
+        "{results}",
+        "--out",
+        "{state}/round27-report"
+      ],
+      "record": "{state}/round27-report/verdict.json"
+    }
+  ]
+}

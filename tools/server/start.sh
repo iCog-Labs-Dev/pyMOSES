@@ -8,6 +8,7 @@
 #   and --plan round24 (column evaluator for regression: started by hand; it starts only after round23 is DONE)
 #   and --plan round25 (RT against LT-B, both with columns: started by hand; it starts only after round24 is DONE)
 #   and --plan round26 (memo of standalone reductions: started by hand; it starts only after round25 is DONE)
+#   and --plan round27 (NP against RT, both with columns: started by hand; it starts only after round26 is DONE)
 # A plan with "then" starts a chain (round4, then round5; docs/gomea/SERVER-RUN.md). If this plan
 # is DONE, this script starts or resumes the first later plan that is not DONE.
 # --force starts this plan even if it is DONE (it then only rewrites the summary and bundles),
