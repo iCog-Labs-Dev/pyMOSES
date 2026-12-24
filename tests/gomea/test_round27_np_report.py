@@ -17,6 +17,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools" / "gomea"))
+import moses_sr_runner  # noqa: E402  (the runner that writes summary.demes)
 import phase_report  # noqa: E402
 import round25_rt_report  # noqa: E402
 import round27_np_report as rep  # noqa: E402
@@ -200,13 +201,102 @@ def test_a_ledger_mismatch_gives_no_value_and_is_reported(tmp_path):
 
 
 def test_only_the_last_attempt_of_the_log_counts(tmp_path):
+    """A restarted run (R27-1): the value comes from the last attempt, with no check against
+    demes.requests (it counts the demes of all attempts), and no mismatch."""
     first = [start(1), end(7000, "stagnation"), start(2)]  # stopped in deme 2
     f = facts(tmp_path, NP_DEMES, evs=[*first, *events(NP_DEMES)])
     assert f["evals_per_deme"] == 3000.0 and not f["epd"]["mismatch"]
-    # a summary that counts the demes of both attempts does not match the last attempt
+    assert f["attempts"] == 2 and f["demes"] == 3
+    # a summary that counts the demes of both attempts: the value of the last attempt
     both = [(7000, "stagnation"), *NP_DEMES]
     f = facts(tmp_path, NP_DEMES, summ_demes=both, evs=[*first, *events(NP_DEMES)])
+    assert f["evals_per_deme"] == 3000.0 and f["epd"]["mismatch"] is False
+    assert f["epd"]["why"] is None and f["epd"]["demes"] == 3 and f["attempts"] == 2
+
+
+def restarted_log(cut=False):
+    """Attempt 1 ends deme 1 (7,000 evaluations) and stops in deme 2 after 3,000. Attempt 2:
+    NP_DEMES. With `cut`, the stop cuts the last line of attempt 1, and attempt 2 writes its
+    first event on that line."""
+    first = [start(1), end(7000, "stagnation"), start(2),
+             {"type": "generation", "generation": 0, "ledger": {"requests": 1000}}]
+    last = json.dumps({"type": "generation", "generation": 1, "ledger": {"requests": 3000}})
+    lines = [json.dumps(e) for e in first]
+    if cut:
+        lines.append(last[:30] + json.dumps(start(1)))  # the cut line, then attempt 2
+    else:
+        lines += [last, json.dumps(start(1))]
+    lines += [json.dumps(e) for e in events(NP_DEMES)[1:]]
+    return "".join(x + "\n" for x in lines)
+
+
+def test_a_restarted_run_takes_the_last_attempt(tmp_path):
+    """The demes record of the runner (moses_sr_runner.deme_summary) on a log with two attempts
+    counts the demes of both; the value comes from attempt 2 and there is no mismatch."""
+    d = tmp_path / "run"
+    d.mkdir()
+    (d / "events.jsonl").write_text(restarted_log())
+    demes = moses_sr_runner.deme_summary(d / "events.jsonl")
+    assert demes["count"] == 5  # 7,000 and the stopped deme of attempt 1, 3 demes of attempt 2
+    (d / "summary.json").write_text(json.dumps(
+        {**summary("Air", "NP-COLS", 81, 800.0, NP_DEMES), "demes": demes}))
+    assert rep.attempts(d / "events.jsonl") == 2
+    f = rep.run_facts(d)
+    assert f["attempts"] == 2 and rep.restarted(f)
+    assert f["evals_per_deme"] == 3000.0  # (2,000 + 4,000) / 2, from attempt 2
+    assert f["epd"] == {"value": 3000.0, "fallback": False, "own": 2, "demes": 3,
+                        "mismatch": False, "why": None}
+    # the same log as one attempt would not match the summary
+    assert rep.evals_per_deme({"demes": demes}, rep.end_events(d / "events.jsonl"), 1)[
+        "mismatch"] is True
+    # a last attempt without a deme with evaluations gives no value, and no mismatch
+    e = rep.evals_per_deme({"demes": demes}, [end(0, "global_budget")], 2)
+    assert e["value"] is None and e["mismatch"] is False
+    assert e["why"] == "the last of 2 attempts has no end events with evaluations"
+    # a cut line: `attempts` finds the start of attempt 2 as `end_events` does
+    (d / "events.jsonl").write_text(restarted_log(cut=True))
+    f = rep.run_facts(d)
+    assert f["attempts"] == 2 and f["evals_per_deme"] == 3000.0 and not f["epd"]["mismatch"]
+
+
+def test_a_run_with_one_attempt_and_a_mismatch_gets_no_value(tmp_path):
+    other = [(2000, "stagnation"), (4001, "converged"), (94000, "global_budget")]
+    f = facts(tmp_path, NP_DEMES, summ_demes=other)
+    assert f["attempts"] == 1 and not rep.restarted(f)
     assert f["evals_per_deme"] is None and f["epd"]["mismatch"] is True
+    # without the number of attempts the code checks as for one attempt
+    ends = rep.end_events(tmp_path / "run" / "events.jsonl")
+    assert rep.evals_per_deme({"demes": demes_record(other)}, ends)["mismatch"] is True
+    assert rep.evals_per_deme({"demes": demes_record(NP_DEMES)}, ends)["value"] == 3000.0
+
+
+def test_the_report_counts_the_restarted_runs_and_lists_the_mismatches(res):
+    d = run_dir(res, "Air", "NP-COLS", 81)
+    (d / "events.jsonl").write_text(restarted_log())
+    edit(d, demes=demes_record([(7000, "stagnation"), (3000, "stagnation"), *NP_DEMES]))
+    edit(run_dir(res, "Con", "RT-COLS", 83), demes=demes_record(
+        [(3000, "stagnation"), (6001, "stagnation"), (91000, "global_budget")]))
+    v = report(res)
+    m = v["deme_family"]
+    assert m["restarted_runs"] == {"NP-COLS": 1, "RT-COLS": 0}
+    assert v["restarted_runs"] == ["Air s81 NP-COLS: 2 attempts, status ok"]
+    assert v["ledger_mismatches"] == [
+        "Con s83 RT-COLS: deme 2: 6001 in demes.requests, 6000 in the log"]
+    assert m["pairs"] == 59 and m["left_out_no_value"] == 1 and m["left_out_failed"] == 0
+    rows = {(r["dataset"], r["split"]): r for r in table(res, "pairs")}
+    assert rows["Air", "81"]["m_state"] == "in"
+    assert float(rows["Air", "81"]["np_evals_per_deme"]) == 3000.0
+    assert rows["Con", "83"]["m_state"] == "left out: no value"
+    text = (res / "out" / "report.md").read_text()
+    assert "without a check against demes.requests): NP-COLS 1, RT-COLS 0." in text
+    assert "- Air s81 NP-COLS: 2 attempts, status ok." in text
+    assert "Mismatches between demes.requests and the log (1):" in text
+    # without a mismatch the report says that the check covers the runs with one attempt
+    edit(run_dir(res, "Con", "RT-COLS", 83), demes=demes_record(RT_DEMES))
+    v = report(res)
+    assert v["ledger_mismatches"] == [] and v["deme_family"]["pairs"] == 60
+    assert "demes.requests equals the ledger of the end events in every run with one " \
+           "attempt." in (res / "out" / "report.md").read_text()
 
 
 def test_no_value_without_a_log_or_a_demes_record(tmp_path):

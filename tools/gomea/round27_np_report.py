@@ -11,7 +11,8 @@ and 6. It reads:
 
 * the runs of RESULTS/phase1bx/phase1bx-sr: from each summary.json the keys in `SUMMARY_KEYS`,
   and from each events.jsonl the "end" events of the last attempt (round 25, `end_events`: the
-  log appends, so a run that started again after a stop has the events of each attempt);
+  log appends, so a run that started again after a stop has the events of each attempt) and
+  the number of attempts (`attempts`);
 * the verdicts of P and S from the standard report, RESULTS/phase1bx/report-stage1
   (verdict.json and contrasts.csv);
 * for the free checks, the runs of round 25 (RESULTS/phase1bv/phase1bv-sr).
@@ -22,10 +23,16 @@ when it is missing or its status is not "ok".
 1. The deme family M (section 5; `evals_per_deme`, `deme_contrast`). It has no part in the
    decision.
    * Deme i of a run is the i-th "end" event with evaluations (`ledger.requests` > 0) of the
-     last attempt, as `summary.demes` counts the demes. Its evaluations are
-     `summary.demes.requests[i]`. The code checks that this value equals `ledger.requests` of
-     that "end" event. A run with a mismatch (another value, or another number of demes) gets
-     no value. The report lists each mismatch.
+     last attempt. Its evaluations are `ledger.requests` of that "end" event. The CPU and the
+     final program also come from the last attempt.
+   * The attempts of a run are the "invocation_start" events of deme 1 in its log
+     (`attempts`). With one attempt, `summary.demes` counts the same demes, and the code checks
+     that `summary.demes.requests[i]` equals the evaluations of deme i. A run with a mismatch
+     (another value, or another number of demes) gets no value. The report lists each mismatch.
+   * With more than one attempt (the server started the run again), `summary.demes` counts the
+     demes of all attempts, so there is no check. The run gets its value from the last attempt.
+     Its record says `attempts` > 1. The report counts and lists these runs ("restarted"). They
+     are not mismatches.
    * A deme ends on its own when the `termination_reason` of its "end" event is not
      "global_budget". The evaluations per deme of a run are the arithmetic mean of the
      evaluations of the demes that end on their own.
@@ -33,7 +40,8 @@ when it is missing or its status is not "ok".
      demes: with one deme, the evaluations of that deme (a lower bound). The report counts these
      runs ("fallback").
    * A pair with a failed run is left out of M, and so is a pair with a run without a value (no
-     `demes` record, no log, or a mismatch). The report counts both.
+     `demes` record, no log, a mismatch, or a last attempt without a deme). The report counts
+     both.
    * The test: the paired Wilcoxon signed-rank test on log(A / B), two-sided, with a Holm family
      of its own (this one contrast). The p value and the rule are those of the pooled contrasts
      of the standard report (`phase_report.wilcoxon_signed_rank`, `phase_report._decide_pooled`,
@@ -81,6 +89,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import phase_report  # noqa: E402  (the statistics of the standard report)
+from round24_columns_report import _parse_line  # noqa: E402  (a line that a stop cut)
 from round25_rt_report import (  # noqa: E402  (the helpers of round 25)
     _f,
     _float,
@@ -150,12 +159,33 @@ def _requests(e: dict) -> int:
     return v if isinstance(v, int) and not isinstance(v, bool) else 0
 
 
-def evals_per_deme(summary: dict, ends: list[dict] | None) -> dict:
+def attempts(log: Path) -> int | None:
+    """The number of attempts in a GOMEA log: its "invocation_start" events of deme 1, read as
+    `end_events` reads them (`_parse_line`, so the same attempts). None without a log."""
+    try:
+        text = log.read_text()
+    except OSError:
+        return None
+    n = 0
+    for line in text.splitlines():
+        if '"invocation_start"' not in line:
+            continue
+        ev, _clean = _parse_line(line)
+        if isinstance(ev, dict) and ev.get("type") == "invocation_start" \
+                and str(ev.get("deme_id")) == "1":
+            n += 1
+    return n
+
+
+def evals_per_deme(summary: dict, ends: list[dict] | None, n_attempts: int | None = None) -> dict:
     """The evaluations per deme of one run (section 5; see the module docstring, item 1).
 
+    `ends` are the "end" events of the last attempt and `n_attempts` the attempts of the log
+    (None: not known, the code then checks as for one attempt).
     {"value": float or None, "fallback": bool, "own": n, "demes": n, "mismatch": bool,
     "why": str or None}: `own` counts the demes that end on their own; `mismatch` is true when
-    demes.requests and the log do not agree; `why` says why there is no value."""
+    demes.requests and the log of a run with one attempt do not agree; `why` says why there is
+    no value."""
     out = {"value": None, "fallback": False, "own": None, "demes": None, "mismatch": False,
            "why": None}
     req = (summary.get("demes") or {}).get("requests")
@@ -165,14 +195,21 @@ def evals_per_deme(summary: dict, ends: list[dict] | None) -> dict:
     if ends is None:
         return {**out, "why": "no events.jsonl"}
     real = [e for e in ends if _requests(e) > 0]
-    if len(real) != len(req):
+    if n_attempts is not None and n_attempts > 1:
+        # summary.demes counts the demes of all attempts: no check against the last attempt
+        if not real:
+            return {**out, "why": f"the last of {n_attempts} attempts has no end events with "
+                                  "evaluations"}
+    elif len(real) != len(req):
         return {**out, "mismatch": True,
                 "why": f"demes.requests has {len(req)} demes, the log has {len(real)} end "
                        "events with evaluations"}
-    bad = [f"deme {i + 1}: {r} in demes.requests, {_requests(e)} in the log"
-           for i, (r, e) in enumerate(zip(req, real, strict=True)) if r != _requests(e)]
-    if bad:
-        return {**out, "mismatch": True, "why": "; ".join(bad)}
+    else:
+        bad = [f"deme {i + 1}: {r} in demes.requests, {_requests(e)} in the log"
+               for i, (r, e) in enumerate(zip(req, real, strict=True)) if r != _requests(e)]
+        if bad:
+            return {**out, "mismatch": True, "why": "; ".join(bad)}
+    req = [_requests(e) for e in real]  # the evaluations of the demes of the last attempt
     own = [r for r, e in zip(req, real, strict=True)
            if e.get("termination_reason") != GLOBAL_BUDGET]
     use = own or req
@@ -181,16 +218,19 @@ def evals_per_deme(summary: dict, ends: list[dict] | None) -> dict:
 
 
 def run_facts(run_dir: Path) -> dict | None:
-    """The summary keys of one run, plus `size`, `gap`, `evals_per_deme` (with `epd`, the record
-    of `evals_per_deme`), `demes`, `generations` (one per deme), `reasons` (the end reasons of
-    the demes), `linkage_s`, `linkage_share` and `peak_mb`; None without a summary."""
+    """The summary keys of one run, plus `attempts` (the attempts of its log, None without a
+    log), `size`, `gap`, `evals_per_deme` (with `epd`, the record of `evals_per_deme`), `demes`,
+    `generations` (one per deme), `reasons` (the end reasons of the demes), `linkage_s`,
+    `linkage_share` and `peak_mb`; None without a summary."""
     s = load_summary(run_dir)
     if s is None:
         return None
     ends = end_events(run_dir / "events.jsonl")
+    n_attempts = attempts(run_dir / "events.jsonl")
     ok = is_ok(s)
-    epd = evals_per_deme(s, ends)
-    out = {**s, "size": phase_report._size({**s, "_size_terms": True}) if ok else None,
+    epd = evals_per_deme(s, ends, n_attempts)
+    out = {**s, "attempts": n_attempts,
+           "size": phase_report._size({**s, "_size_terms": True}) if ok else None,
            "gap": phase_report._gap(s) if ok else None, "epd": epd,
            "evals_per_deme": epd["value"] if ok else None,
            "demes": None, "generations": [], "reasons": Counter(), "linkage_s": None,
@@ -274,8 +314,16 @@ def deme_family(runs: dict) -> tuple[dict, list[dict]]:
              median_a=_med(r["a"] for r in rows), median_b=_med(r["b"] for r in rows),
              fallback_runs={arm: sum(1 for (x, _d, _s), r in runs.items()
                                      if x == arm and is_ok(r) and r["epd"]["fallback"])
-                            for arm in ARMS})
+                            for arm in ARMS},
+             restarted_runs={arm: sum(1 for (x, _d, _s), r in runs.items()
+                                      if x == arm and restarted(r))
+                             for arm in ARMS})
     return m, rows
+
+
+def restarted(r: dict | None) -> bool:
+    """True for a run whose log has more than one attempt (the server started it again)."""
+    return r is not None and (r["attempts"] or 0) > 1
 
 
 def metric_rows(runs: dict) -> list[dict]:
@@ -453,6 +501,8 @@ def main(argv: list[str] | None = None) -> int:
     m_state = {(r["dataset"], r["split"]): r["state"] for r in m_pairs}
     mismatches = [f"{ds} s{s} {arm}: {r['epd']['why']}" for (arm, ds, s), r in runs.items()
                   if r is not None and r["epd"]["mismatch"]]
+    restarts = [f"{ds} s{s} {arm}: {r['attempts']} attempts, status {r.get('status')}"
+                for (arm, ds, s), r in runs.items() if restarted(r)]
     pair_rows, notes = [], []
     for ds in DATASETS:
         for s in SPLITS:
@@ -526,8 +576,10 @@ def main(argv: list[str] | None = None) -> int:
                        for arm in ARMS},
               "pairs": len(pair_rows), "pairs_with_cpu_ratio": pooled["pairs"],
               "outcome": res, "standard_report": std,
-              "deme_family": {k: m_row[k] for k in (*M_FIELDS, "fallback_runs")},
+              "deme_family": {k: m_row[k] for k in (*M_FIELDS, "fallback_runs",
+                                                    "restarted_runs")},
               "alpha": phase_report.ALPHA, "ledger_mismatches": mismatches,
+              "restarted_runs": restarts,
               "cpu_ratio": {r["dataset"]: {k: r[k] for k in RATIO_FIELDS[1:]}
                             for r in ratio_rows},
               "bootstrap": {"resamples": N_BOOT, "seed": SEED, "level": 0.95},
@@ -535,7 +587,8 @@ def main(argv: list[str] | None = None) -> int:
     (out / "verdict.json").write_text(json.dumps(record, indent=2) + "\n")
 
     std_rows = [{"contrast": n, **std[n]} for n in (P_NAME, *S_NAMES) if n in std]
-    fb = m_row["fallback_runs"]
+    fb, rs = m_row["fallback_runs"], m_row["restarted_runs"]
+    checked = " with one attempt" if restarts else ""
     md = ["# Round 27: NP-COLS against RT-COLS (phase 1bx)", "",
           f"**Outcome: row {_f(res['row'])} of section 5.** P (CPU): {_f(res['p'])}; "
           f"S test NMSE: {_f(res['s_test'])}. {res['proposal']}", "",
@@ -558,9 +611,14 @@ def main(argv: list[str] | None = None) -> int:
           *_table([m_row], M_FIELDS),
           f"Runs without a deme that ends on its own (fallback): {ARM_A} {fb[ARM_A]}, "
           f"{ARM_B} {fb[ARM_B]}.", "",
+          "Restarted runs (the server started the run again; the log has more than one "
+          "attempt; the values come from the last attempt, without a check against "
+          f"demes.requests): {ARM_A} {rs[ARM_A]}, {ARM_B} {rs[ARM_B]}.", "",
+          *([*(f"- {x}." for x in restarts), ""] if restarts else []),
           *([f"Mismatches between demes.requests and the log ({len(mismatches)}):", "",
              *(f"- {x}." for x in mismatches), ""] if mismatches
-            else ["demes.requests equals the ledger of the end events in every run.", ""]),
+            else [f"demes.requests equals the ledger of the end events in every run{checked}.",
+                  ""]),
           "## CPU ratio", "", *_table(ratio_rows, RATIO_FIELDS),
           f"Bootstrap: {N_BOOT} resamples of the pairs, seed {SEED}.", "",
           "## Five metrics per dataset (D, no verdict)", "",
