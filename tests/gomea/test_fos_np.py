@@ -8,7 +8,10 @@ built once for each deme. See ``pymoses.gomea.node_proximity`` and ``fos.Linkage
 from __future__ import annotations
 
 import argparse
+import json
 import random
+import sys
+from pathlib import Path
 
 import pytest
 from diagnostic_objectives import CountingEvaluator, onemax, random_population
@@ -556,3 +559,57 @@ def test_end_to_end_np_with_topk_linkage(tmp_path, monkeypatch):
         picked = [s for s in e["fos_selected_strength"] if s is not None]
         assert len(picked) == min(3, merges)
         assert all(s < 0 for s in picked)  # minus the mean distance
+
+
+# ---------------------------------------------------------------------------
+# Server round 27: NP and RT with the BASE-TLS argv and columns (configs/gomea/phase1bx)
+# ---------------------------------------------------------------------------
+
+_REPO = Path(__file__).resolve().parents[2]
+_R27_TRAIN = _REPO / "tests" / "gomea" / "data" / "const_opt_none" / "train.csv"
+
+
+def _r27_tools():
+    """The regression runner and the round 27 report (tools/gomea)."""
+    sys.path.insert(0, str(_REPO / "tools" / "gomea"))
+    import moses_sr_runner
+    import round27_np_report
+
+    return moses_sr_runner, round27_np_report
+
+
+@pytest.mark.parametrize("arm, fos", [("NP-COLS", "np"), ("RT-COLS", "rt")])
+def test_end_to_end_round27_arm_with_columns(arm, fos, tmp_path, monkeypatch):
+    """The argv of each arm of the round 27 manifest (BASE-TLS plus --gomea-trace 1 and
+    --contin-eval columns) through moses_exec with a small budget (2,000 evaluations: two demes,
+    the first ends on its own): the FOS of each deme, the column evaluator, the trace, and the
+    deme record of the runner (summary.demes) that the round 27 report reads."""
+    monkeypatch.chdir(tmp_path)
+    manifest = json.loads((_REPO / "configs" / "gomea" / "phase1bx" / "sr.json").read_text())
+    argv = manifest["arms"][arm]["argv"]
+    assert argv[2:4] == ["--gomea-fos", fos] and argv[-2:] == ["--contin-eval", "columns"]
+    log = tmp_path / "events.jsonl"
+    rc, stdout = _run(["-i", str(_R27_TRAIN), "-u", "y", "-r", "1", "-n", "sin", "-n", "exp",
+                       "-n", "log", "-v", "2400", "-c", "3", "-m", "2000", *argv,
+                       "--gomea-log", str(log)])  # fmt: skip
+    assert rc == 0 and stdout.strip()
+    events = _events(log)
+    starts = [e for e in events if e["type"] == "invocation_start"]
+    assert starts and all(e["params"]["fos"] == fos for e in starts)
+    assert all(e["params"]["trace"] is True for e in starts)
+    cols = [e for e in events if e["type"] == "contin_eval"]
+    assert len(cols) == 1 and cols[0]["columns"] > 0
+    ends = [e for e in events if e["type"] == "end"]
+    assert ends and all(isinstance(e.get("trace"), list) for e in ends)
+    assert any(len(g) >= 2 for g in _deme_fos(events))
+    if fos == "np":
+        for gens in _deme_fos(events):
+            assert len(set(gens)) <= 1  # NP is static: one FOS in each deme
+    runner, report = _r27_tools()
+    demes = runner.deme_summary(log)
+    assert demes["requests"] == [e["ledger"]["requests"] for e in ends
+                                 if e["ledger"]["requests"] > 0]
+    epd = report.evals_per_deme({"demes": demes}, report.end_events(log))
+    own = [e["ledger"]["requests"] for e in ends if e["termination_reason"] != "global_budget"]
+    assert own and epd["mismatch"] is False and epd["fallback"] is False
+    assert epd["value"] == sum(own) / len(own)
